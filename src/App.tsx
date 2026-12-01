@@ -1,5 +1,15 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Lock, LogOut, Radio } from 'lucide-react';
 import { sound } from './engine/audio/synth';
+import { StudentRoomClient, TeacherRoomHost } from './engine/classroom/roomSync';
+import {
+  ChaosPayload,
+  generateRoomCode,
+  normalizeRoomCode,
+  StudentSnapshot,
+  TransportStatus,
+} from './engine/classroom/types';
+import { t } from './engine/i18n/text';
 import { CAMPAIGN_CHAPTERS } from './game/campaignData';
 import { ReactorWaveSpec } from './game/chapters/ch01Reactor';
 import { MarketChaosWave } from './game/chapters/ch02Market';
@@ -15,6 +25,7 @@ import { DroneSpec, PhaseId } from './game/types';
 import { ChipBayModal } from './ui/ChipBayModal';
 import { CutInBanner, CutInData } from './ui/CutInBanner';
 import { GmConsole } from './ui/GmConsole';
+import { JoinClassModal } from './ui/JoinClassModal';
 import { Ch01Mission } from './ui/missions/Ch01Mission';
 import { Ch02Mission } from './ui/missions/Ch02Mission';
 import { Ch03Mission } from './ui/missions/Ch03Mission';
@@ -22,10 +33,90 @@ import { Ch04Mission } from './ui/missions/Ch04Mission';
 import { Ch05Mission } from './ui/missions/Ch05Mission';
 import { Ch06Mission } from './ui/missions/Ch06Mission';
 import { Ch07Mission } from './ui/missions/Ch07Mission';
+import { TeacherStudio } from './ui/teacher/TeacherStudio';
 import { TopBar } from './ui/TopBar';
 import { WorldMap } from './ui/WorldMap';
 
+const STUDENT_PROFILE_KEY = 'neo-grid-student-profile';
+const TEACHER_ROOM_KEY = 'neo-grid-teacher-room';
+
+interface SavedStudentProfile {
+  studentId: string;
+  name: string;
+  roomCode?: string;
+}
+
+function loadStudentProfile(): SavedStudentProfile {
+  try {
+    const raw = localStorage.getItem(STUDENT_PROFILE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SavedStudentProfile>;
+      if (parsed.studentId && typeof parsed.studentId === 'string') {
+        return {
+          studentId: parsed.studentId,
+          name: typeof parsed.name === 'string' ? parsed.name : '',
+          roomCode: typeof parsed.roomCode === 'string' ? normalizeRoomCode(parsed.roomCode) : '',
+        };
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  const fresh: SavedStudentProfile = {
+    studentId: `stu-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+    name: '',
+    roomCode: '',
+  };
+  try {
+    localStorage.setItem(STUDENT_PROFILE_KEY, JSON.stringify(fresh));
+  } catch {
+    // ignore
+  }
+  return fresh;
+}
+
+function saveStudentProfile(profile: SavedStudentProfile) {
+  try {
+    localStorage.setItem(STUDENT_PROFILE_KEY, JSON.stringify(profile));
+  } catch {
+    // ignore
+  }
+}
+
+function resolveTeacherRoomCode(urlRoom: string): string {
+  if (urlRoom.length >= 4) return urlRoom;
+  try {
+    const saved = sessionStorage.getItem(TEACHER_ROOM_KEY);
+    if (saved && normalizeRoomCode(saved).length >= 4) {
+      return normalizeRoomCode(saved);
+    }
+  } catch {
+    // ignore
+  }
+  const fresh = generateRoomCode();
+  try {
+    sessionStorage.setItem(TEACHER_ROOM_KEY, fresh);
+  } catch {
+    // ignore
+  }
+  return fresh;
+}
+
+function parseInitialParams() {
+  if (typeof window === 'undefined') {
+    return { role: 'student' as const, urlRoom: '' };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const role = params.get('role') === 'teacher' ? ('teacher' as const) : ('student' as const);
+  const urlRoom = normalizeRoomCode(params.get('room') ?? '');
+  return { role, urlRoom };
+}
+
 export const App: React.FC = () => {
+  const initialParams = useRef(parseInitialParams());
+  const initialProfile = useRef(loadStudentProfile());
+
+  const [role, setRole] = useState<'student' | 'teacher'>(initialParams.current.role);
   const [state, setState] = useState<CampaignState>(() => loadCampaignState());
   const [activeChapterId, setActiveChapterId] = useState<number | null>(null);
   const [activePhase, setActivePhase] = useState<PhaseId>('recon');
@@ -35,6 +126,48 @@ export const App: React.FC = () => {
   const [cutIn, setCutIn] = useState<CutInData | null>(null);
   const [guideSeq, setGuideSeq] = useState(0);
   const [suppressAutoBriefing, setSuppressAutoBriefing] = useState(false);
+
+  // Classroom Teacher state
+  const [teacherRoomCode, setTeacherRoomCode] = useState<string>(() =>
+    resolveTeacherRoomCode(initialParams.current.urlRoom),
+  );
+  const [teacherStatus, setTeacherStatus] = useState<TransportStatus>('connecting');
+  const [students, setStudents] = useState<StudentSnapshot[]>([]);
+  const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+  const [classLocked, setClassLocked] = useState(false);
+  const teacherHostRef = useRef<TeacherRoomHost | null>(null);
+
+  // Classroom Student state
+  const [studentProfile, setStudentProfile] = useState<SavedStudentProfile>(initialProfile.current);
+  const [joinedRoom, setJoinedRoom] = useState<{ roomCode: string; name: string } | null>(() => {
+    if (initialParams.current.role !== 'student') return null;
+    const urlRoom = initialParams.current.urlRoom;
+    if (
+      urlRoom.length >= 4 &&
+      initialProfile.current.name.trim() &&
+      initialProfile.current.roomCode === urlRoom
+    ) {
+      return { roomCode: urlRoom, name: initialProfile.current.name.trim() };
+    }
+    return null;
+  });
+  const [joinModalOpen, setJoinModalOpen] = useState<boolean>(() => {
+    if (initialParams.current.role !== 'student') return false;
+    const urlRoom = initialParams.current.urlRoom;
+    if (
+      urlRoom.length >= 4 &&
+      (!initialProfile.current.name.trim() || initialProfile.current.roomCode !== urlRoom)
+    ) {
+      return true;
+    }
+    return false;
+  });
+  const [studentTransport, setStudentTransport] = useState<TransportStatus>('connecting');
+  const [remoteLocked, setRemoteLocked] = useState(false);
+  const [remoteToast, setRemoteToast] = useState<string | null>(null);
+  const studentClientRef = useRef<StudentRoomClient | null>(null);
+  const latestTelemetryRef = useRef({ state, activeChapterId, activePhase });
+  latestTelemetryRef.current = { state, activeChapterId, activePhase };
 
   const [chaosWaveTrigger, setChaosWaveTrigger] = useState<{ wave: ReactorWaveSpec; seq: number } | null>(null);
   const [chaosMarketTrigger, setChaosMarketTrigger] = useState<{ wave: MarketChaosWave; seq: number } | null>(null);
@@ -51,6 +184,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (role === 'teacher' || joinedRoom) return;
       if (e.shiftKey && (e.key === 'G' || e.key === 'g')) {
         const target = e.target as HTMLElement | null;
         if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.closest('.cm-editor'))) {
@@ -62,6 +196,13 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  }, [role, joinedRoom]);
+
+  const showToast = useCallback((msg: string) => {
+    setRemoteToast(msg);
+    window.setTimeout(() => {
+      setRemoteToast((prev) => (prev === msg ? null : prev));
+    }, 3200);
   }, []);
 
   const triggerCutIn = useCallback((data: Omit<CutInData, 'id'>) => {
@@ -100,50 +241,224 @@ export const App: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  const openChapter = (chapterId: number, forcedPhase?: PhaseId, fromGm = false) => {
-    const ch = CAMPAIGN_CHAPTERS.find((c) => c.id === chapterId);
-    const targetPhase = forcedPhase ?? 'recon';
-    const willShowBriefing = targetPhase !== 'debrief' && !fromGm && !state.skipBriefings;
-    setSuppressAutoBriefing(fromGm);
-    setActiveChapterId(chapterId);
-    setActivePhase(targetPhase);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-    if (!willShowBriefing) {
-      triggerCutIn({
-        tag: ch?.code ?? `SEC-${String(chapterId).padStart(2, '0')}`,
-        title: `${(ch?.title.en ?? 'SECTOR').toUpperCase()} // ENGAGED`,
-        tone: 'cyan',
+  const openChapter = useCallback(
+    (chapterId: number, forcedPhase?: PhaseId, fromGm = false) => {
+      const ch = CAMPAIGN_CHAPTERS.find((c) => c.id === chapterId);
+      const targetPhase = forcedPhase ?? 'recon';
+      const willShowBriefing = targetPhase !== 'debrief' && !fromGm && !state.skipBriefings;
+      setSuppressAutoBriefing(fromGm);
+      setActiveChapterId(chapterId);
+      setActivePhase(targetPhase);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (!willShowBriefing) {
+        triggerCutIn({
+          tag: ch?.code ?? `SEC-${String(chapterId).padStart(2, '0')}`,
+          title: `${(ch?.title.en ?? 'SECTOR').toUpperCase()} // ENGAGED`,
+          tone: 'cyan',
+        });
+      }
+    },
+    [state.skipBriefings, triggerCutIn],
+  );
+
+  const applyChaosPayload = useCallback(
+    (payload: ChaosPayload, switchChapter = true) => {
+      setSuppressAutoBriefing(true);
+      if (payload.kind === 'reactor') {
+        if (switchChapter) openChapter(1, 'battle', true);
+        setChaosWaveTrigger((prev) => ({ wave: payload.wave, seq: (prev?.seq ?? 0) + 1 }));
+      } else if (payload.kind === 'market') {
+        if (switchChapter) openChapter(2, 'battle', true);
+        setChaosMarketTrigger((prev) => ({ wave: payload.wave, seq: (prev?.seq ?? 0) + 1 }));
+      } else if (payload.kind === 'route') {
+        if (switchChapter) openChapter(3, 'battle', true);
+        setChaosRouteTrigger((prev) => ({ route: payload.route, seq: (prev?.seq ?? 0) + 1 }));
+      } else if (payload.kind === 'drone') {
+        if (switchChapter) openChapter(4, 'battle', true);
+        setChaosDroneTrigger((prev) => ({ drone: payload.drone, seq: (prev?.seq ?? 0) + 1 }));
+      } else if (payload.kind === 'surge') {
+        if (switchChapter) openChapter(5, 'battle', true);
+        setChaosChargeTrigger((prev) => ({ ...payload.spec, seq: (prev?.seq ?? 0) + 1 }));
+      } else if (payload.kind === 'scanner') {
+        if (switchChapter) openChapter(6, 'battle', true);
+        setChaosSignalTrigger((prev) => ({ stream: payload.stream, seq: (prev?.seq ?? 0) + 1 }));
+      } else if (payload.kind === 'radar') {
+        if (switchChapter) openChapter(7, 'battle', true);
+        setChaosRowsTrigger((prev) => ({ rows: payload.rows, seq: (prev?.seq ?? 0) + 1 }));
+      }
+    },
+    [openChapter],
+  );
+
+  // Teacher Host lifecycle
+  useEffect(() => {
+    if (role !== 'teacher') {
+      teacherHostRef.current?.destroy();
+      teacherHostRef.current = null;
+      return;
+    }
+
+    const host = new TeacherRoomHost(teacherRoomCode, {
+      onRosterChange: (list) => {
+        setStudents(list);
+        setSelectedStudentId((prev) => prev ?? list[0]?.studentId ?? null);
+      },
+      onStatusChange: (status) => {
+        setTeacherStatus(status);
+      },
+    });
+    teacherHostRef.current = host;
+
+    return () => {
+      host.destroy();
+      teacherHostRef.current = null;
+    };
+  }, [role, teacherRoomCode]);
+
+  // Student Client lifecycle
+  useEffect(() => {
+    if (role !== 'student' || !joinedRoom) {
+      studentClientRef.current?.destroy();
+      studentClientRef.current = null;
+      setRemoteLocked(false);
+      return;
+    }
+
+    const client = new StudentRoomClient(
+      {
+        roomCode: joinedRoom.roomCode,
+        studentId: studentProfile.studentId,
+        name: joinedRoom.name,
+      },
+      {
+        onStatusChange: (status) => setStudentTransport(status),
+        onJump: (cid, ph) => {
+          if (cid === null) {
+            setActiveChapterId(null);
+            showToast(
+              t(
+                { en: 'Teacher returned class to Command Map', zh: '老師已切換全班回到作戰地圖' },
+                latestTelemetryRef.current.state.lang,
+              ),
+            );
+          } else {
+            openChapter(cid, ph, true);
+            showToast(
+              t(
+                {
+                  en: `Synced by Teacher → Ch.0${cid}${ph ? ` (${ph})` : ''}`,
+                  zh: `老師已同步全班至 Ch.0${cid}${ph ? ` (${ph})` : ''}`,
+                },
+                latestTelemetryRef.current.state.lang,
+              ),
+            );
+          }
+        },
+        onChaos: (payload) => {
+          applyChaosPayload(payload, true);
+          showToast(
+            t(
+              {
+                en: 'Incoming Teacher Chaos Challenge!',
+                zh: '收到老師派發的干擾挑戰波！',
+              },
+              latestTelemetryRef.current.state.lang,
+            ),
+          );
+        },
+        onLockChange: (locked) => {
+          setRemoteLocked(locked);
+        },
+      },
+    );
+    studentClientRef.current = client;
+    client.sendHello({
+      activeChapterId: latestTelemetryRef.current.activeChapterId,
+      activePhase: latestTelemetryRef.current.activePhase,
+      campaignState: latestTelemetryRef.current.state,
+    });
+
+    return () => {
+      client.destroy();
+      studentClientRef.current = null;
+    };
+  }, [role, joinedRoom, studentProfile.studentId, applyChaosPayload, openChapter, showToast]);
+
+  // Push student progress updates to teacher host live
+  useEffect(() => {
+    if (role === 'student' && joinedRoom && studentClientRef.current) {
+      studentClientRef.current.sendState({
+        activeChapterId,
+        activePhase,
+        campaignState: state,
       });
+    }
+  }, [role, joinedRoom, state, activeChapterId, activePhase]);
+
+  const enterTeacherMode = () => {
+    setJoinedRoom(null);
+    setGmOpen(false);
+    setRole('teacher');
+    if (typeof window !== 'undefined') {
+      const nextUrl = `${window.location.pathname}?role=teacher`;
+      window.history.replaceState({}, '', nextUrl);
     }
   };
 
-  const activeProgress =
-    activeChapterId !== null ? getChapterProgress(state, activeChapterId) : null;
-  const activeBattleComplete = activeProgress
-    ? Boolean(activeProgress.rank || activeProgress.completedPhases.includes('battle'))
-    : false;
+  const exitTeacherMode = () => {
+    setClassLocked(false);
+    setRole('student');
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  };
+
+  const handleJoinClass = (roomCode: string, name: string) => {
+    const nextProfile: SavedStudentProfile = {
+      studentId: studentProfile.studentId,
+      name,
+      roomCode,
+    };
+    setStudentProfile(nextProfile);
+    saveStudentProfile(nextProfile);
+    setJoinedRoom({ roomCode, name });
+    setJoinModalOpen(false);
+  };
+
+  const handleLeaveClass = () => {
+    setJoinedRoom(null);
+    setRemoteLocked(false);
+    setJoinModalOpen(false);
+  };
+
+  const activeChapter = CAMPAIGN_CHAPTERS.find((c) => c.id === activeChapterId);
+  const activeProgress = activeChapter ? getChapterProgress(state, activeChapter.id) : null;
+  const battleComplete = Boolean(
+    activeProgress &&
+      activeProgress.completedPhases.includes('battle') &&
+      activeProgress.rank,
+  );
 
   const sharedMissionProps = {
     lang: state.lang,
     phase: activePhase,
     onPhaseChange: handlePhaseChange,
     onUnlockChip: unlockChip,
-    onCutIn: triggerCutIn,
     onBackToMap: () => setActiveChapterId(null),
-    skipBriefings: Boolean(state.skipBriefings),
-    onToggleSkipBriefings: (next: boolean) =>
-      setState((p) => ({ ...p, skipBriefings: next })),
-    guideRequestSeq: guideSeq,
+    onCutIn: triggerCutIn,
     suppressAutoBriefing,
+    skipBriefings: Boolean(state.skipBriefings),
+    onSetSkipBriefings: (next: boolean) =>
+      setState((prev) => ({ ...prev, skipBriefings: next })),
   };
 
-  return (
-    <div className="app-shell">
+  const renderMissionStage = (isProjector: boolean) => (
+    <>
       <TopBar
         activeChapterId={activeChapterId}
         activePhase={activePhase}
         activeProgress={activeProgress}
-        battleComplete={activeBattleComplete}
+        battleComplete={battleComplete}
         onPhaseChange={handlePhaseChange}
         lang={state.lang}
         onToggleLang={() =>
@@ -154,13 +469,24 @@ export const App: React.FC = () => {
           const next = !muted;
           sound.setMuted(next);
           setMuted(next);
-          if (!next) sound.click();
         }}
         unlockedChipsCount={state.unlockedChips.length}
         onBackToMap={() => setActiveChapterId(null)}
         onOpenChips={() => setChipsOpen(true)}
         onOpenGuide={() => setGuideSeq((s) => s + 1)}
         onToggleGm={() => setGmOpen((v) => !v)}
+        projectorMode={isProjector}
+        joinedRoom={
+          joinedRoom
+            ? {
+                roomCode: joinedRoom.roomCode,
+                studentName: joinedRoom.name,
+                transportStatus: studentTransport,
+              }
+            : null
+        }
+        onOpenJoin={() => setJoinModalOpen(true)}
+        onEnterTeacherMode={enterTeacherMode}
       />
 
       {activeChapterId === null && (
@@ -242,6 +568,69 @@ export const App: React.FC = () => {
           chaosRowsTrigger={chaosRowsTrigger}
         />
       )}
+    </>
+  );
+
+  return (
+    <div className="app-shell">
+      {role === 'teacher' ? (
+        <TeacherStudio
+          roomCode={teacherRoomCode}
+          transportStatus={teacherStatus}
+          students={students}
+          selectedStudentId={selectedStudentId}
+          onSelectStudent={setSelectedStudentId}
+          locked={classLocked}
+          onToggleLock={(next) => {
+            setClassLocked(next);
+            teacherHostRef.current?.sendLock(next);
+          }}
+          onSendJump={(cid, ph) => {
+            teacherHostRef.current?.sendJump(cid, ph);
+          }}
+          onSendChaos={(payload) => {
+            teacherHostRef.current?.sendChaos(payload);
+          }}
+          onClearOffline={() => {
+            teacherHostRef.current?.clearOfflineStudents();
+          }}
+          onNewRoom={() => {
+            const nextCode = generateRoomCode();
+            try {
+              sessionStorage.setItem(TEACHER_ROOM_KEY, nextCode);
+            } catch {
+              // ignore
+            }
+            setClassLocked(false);
+            setStudents([]);
+            setSelectedStudentId(null);
+            setTeacherRoomCode(nextCode);
+          }}
+          onExitTeacherMode={exitTeacherMode}
+          lang={state.lang}
+          onToggleLang={() =>
+            setState((p) => ({ ...p, lang: p.lang === 'en' ? 'zh-Hant' : 'en' }))
+          }
+          muted={muted}
+          onToggleMute={() => {
+            const next = !muted;
+            sound.setMuted(next);
+            setMuted(next);
+          }}
+          activeChapterId={activeChapterId}
+          activePhase={activePhase}
+          onProjectorNavigate={(cid, ph) => {
+            if (cid === null) {
+              setActiveChapterId(null);
+            } else {
+              openChapter(cid, ph, true);
+            }
+          }}
+          projectorContent={renderMissionStage(true)}
+        />
+      ) : (
+        renderMissionStage(false)
+      )}
 
       <ChipBayModal
         open={chipsOpen}
@@ -250,55 +639,119 @@ export const App: React.FC = () => {
         lang={state.lang}
       />
 
-      <GmConsole
-        open={gmOpen}
-        onClose={() => setGmOpen(false)}
+      {role === 'student' && !joinedRoom && (
+        <GmConsole
+          open={gmOpen}
+          onClose={() => setGmOpen(false)}
+          lang={state.lang}
+          activeChapterId={activeChapterId}
+          activePhase={activePhase}
+          state={state}
+          onJump={(cid, ph) => {
+            openChapter(cid, ph, true);
+            setGmOpen(false);
+          }}
+          onInjectReactorWave={(wave) => {
+            setSuppressAutoBriefing(true);
+            setChaosWaveTrigger((prev) => ({ wave, seq: (prev?.seq ?? 0) + 1 }));
+          }}
+          onInjectMarketWave={(wave) => {
+            setSuppressAutoBriefing(true);
+            setChaosMarketTrigger((prev) => ({ wave, seq: (prev?.seq ?? 0) + 1 }));
+          }}
+          onInjectRouteString={(route) => {
+            setSuppressAutoBriefing(true);
+            setChaosRouteTrigger((prev) => ({ route, seq: (prev?.seq ?? 0) + 1 }));
+          }}
+          onInjectSentinelDrone={(drone) => {
+            setSuppressAutoBriefing(true);
+            setChaosDroneTrigger((prev) => ({ drone, seq: (prev?.seq ?? 0) + 1 }));
+          }}
+          onInjectSurgeCharge={(spec) => {
+            setSuppressAutoBriefing(true);
+            setChaosChargeTrigger((prev) => ({ ...spec, seq: (prev?.seq ?? 0) + 1 }));
+          }}
+          onInjectScannerStream={(stream) => {
+            setSuppressAutoBriefing(true);
+            setChaosSignalTrigger((prev) => ({ stream, seq: (prev?.seq ?? 0) + 1 }));
+          }}
+          onInjectRadarRows={(rows) => {
+            setSuppressAutoBriefing(true);
+            setChaosRowsTrigger((prev) => ({ rows, seq: (prev?.seq ?? 0) + 1 }));
+          }}
+          onImportState={(next) => {
+            setState(next);
+            setGmOpen(false);
+          }}
+          onResetAll={() => {
+            setState(createInitialState());
+            setActiveChapterId(null);
+            setGmOpen(false);
+          }}
+        />
+      )}
+
+      <JoinClassModal
+        open={joinModalOpen}
+        initialRoomCode={initialParams.current.urlRoom || studentProfile.roomCode || ''}
+        initialName={studentProfile.name}
+        activeSession={
+          joinedRoom
+            ? {
+                roomCode: joinedRoom.roomCode,
+                name: joinedRoom.name,
+                transportStatus: studentTransport,
+              }
+            : null
+        }
         lang={state.lang}
-        activeChapterId={activeChapterId}
-        activePhase={activePhase}
-        state={state}
-        onJump={(cid, ph) => {
-          openChapter(cid, ph, true);
-          setGmOpen(false);
-        }}
-        onInjectReactorWave={(wave) => {
-          setSuppressAutoBriefing(true);
-          setChaosWaveTrigger((prev) => ({ wave, seq: (prev?.seq ?? 0) + 1 }));
-        }}
-        onInjectMarketWave={(wave) => {
-          setSuppressAutoBriefing(true);
-          setChaosMarketTrigger((prev) => ({ wave, seq: (prev?.seq ?? 0) + 1 }));
-        }}
-        onInjectRouteString={(route) => {
-          setSuppressAutoBriefing(true);
-          setChaosRouteTrigger((prev) => ({ route, seq: (prev?.seq ?? 0) + 1 }));
-        }}
-        onInjectSentinelDrone={(drone) => {
-          setSuppressAutoBriefing(true);
-          setChaosDroneTrigger((prev) => ({ drone, seq: (prev?.seq ?? 0) + 1 }));
-        }}
-        onInjectSurgeCharge={(spec) => {
-          setSuppressAutoBriefing(true);
-          setChaosChargeTrigger((prev) => ({ ...spec, seq: (prev?.seq ?? 0) + 1 }));
-        }}
-        onInjectScannerStream={(stream) => {
-          setSuppressAutoBriefing(true);
-          setChaosSignalTrigger((prev) => ({ stream, seq: (prev?.seq ?? 0) + 1 }));
-        }}
-        onInjectRadarRows={(rows) => {
-          setSuppressAutoBriefing(true);
-          setChaosRowsTrigger((prev) => ({ rows, seq: (prev?.seq ?? 0) + 1 }));
-        }}
-        onImportState={(next) => {
-          setState(next);
-          setGmOpen(false);
-        }}
-        onResetAll={() => {
-          setState(createInitialState());
-          setActiveChapterId(null);
-          setGmOpen(false);
-        }}
+        onJoin={handleJoinClass}
+        onLeave={handleLeaveClass}
+        onClose={() => setJoinModalOpen(false)}
       />
+
+      {role === 'student' && remoteToast && (
+        <div className="remote-sync-toast" role="status">
+          <Radio size={14} />
+          <span>{remoteToast}</span>
+        </div>
+      )}
+
+      {role === 'student' && joinedRoom && remoteLocked && (
+        <div className="class-lock-overlay" role="dialog" aria-modal="true" aria-label="Classroom Attention Lock">
+          <div className="class-lock-card">
+            <div className="class-lock-icon">
+              <Lock size={28} />
+            </div>
+            <span className="class-lock-eyebrow">
+              {t({ en: 'ROOM', zh: '教室' }, state.lang)} {joinedRoom.roomCode} · {joinedRoom.name}
+            </span>
+            <h2>
+              {t({ en: 'EYES ON PROJECTOR', zh: '請抬頭看投影幕' }, state.lang)}
+            </h2>
+            <p>
+              {t(
+                {
+                  en: 'The teacher paused student terminals to walk through a concept on the main screen.',
+                  zh: '老師暫停了學生端操作，請專心觀看大螢幕示範講解。',
+                },
+                state.lang,
+              )}
+            </p>
+            <button
+              type="button"
+              className="class-lock-leave"
+              onClick={() => {
+                sound.click();
+                handleLeaveClass();
+              }}
+            >
+              <LogOut size={13} />
+              <span>{t({ en: 'Leave Classroom', zh: '離開課堂' }, state.lang)}</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       <CutInBanner cutIn={cutIn} onDone={() => setCutIn(null)} />
     </div>

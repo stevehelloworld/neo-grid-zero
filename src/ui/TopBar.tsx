@@ -1,6 +1,19 @@
 import React from 'react';
-import { ArrowLeft, Check, Cpu, Globe, HelpCircle, Sliders, Volume2, VolumeX } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  Cpu,
+  Globe,
+  HelpCircle,
+  MonitorPlay,
+  Radio,
+  Sliders,
+  Users,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { sound } from '../engine/audio/synth';
+import { TransportStatus } from '../engine/classroom/types';
 import { Lang, t, UI_COPY } from '../engine/i18n/text';
 import { CAMPAIGN_CHAPTERS } from '../game/campaignData';
 import { ChapterProgress } from '../game/store';
@@ -21,6 +34,14 @@ export interface TopBarProps {
   onOpenChips: () => void;
   onOpenGuide: () => void;
   onToggleGm: () => void;
+  joinedRoom?: {
+    roomCode: string;
+    studentName: string;
+    transportStatus: TransportStatus;
+  } | null;
+  projectorMode?: boolean;
+  onOpenJoin?: () => void;
+  onEnterTeacherMode?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -38,6 +59,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenChips,
   onOpenGuide,
   onToggleGm,
+  joinedRoom = null,
+  projectorMode = false,
+  onOpenJoin,
+  onEnterTeacherMode,
 }) => {
   const activeChapter = activeChapterId
     ? CAMPAIGN_CHAPTERS.find((c) => c.id === activeChapterId)
@@ -175,19 +200,59 @@ export const TopBar: React.FC<TopBarProps> = ({
           {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
         </button>
 
-        <button
-          type="button"
-          className="hud-btn hud-gm-btn quiet-util"
-          onClick={() => {
-            sound.click();
-            onToggleGm();
-          }}
-          title="Teacher GM Console (Shift+G)"
-          aria-label="Teacher GM Console"
-        >
-          <Sliders size={13} />
-          <span>{t(UI_COPY.gmConsole, lang)}</span>
-        </button>
+        {!projectorMode && onOpenJoin && (
+          <button
+            type="button"
+            className={`hud-btn ${joinedRoom ? 'hud-room-pill' : ''}`}
+            onClick={() => {
+              sound.click();
+              onOpenJoin();
+            }}
+            title={
+              joinedRoom
+                ? `${joinedRoom.roomCode} · ${joinedRoom.studentName}`
+                : t({ en: 'Join Teacher Classroom', zh: '輸入代碼加入老師課堂' }, lang)
+            }
+          >
+            {joinedRoom ? <Radio size={13} /> : <Users size={13} />}
+            <span>
+              {joinedRoom
+                ? `${joinedRoom.roomCode} · ${joinedRoom.studentName}`
+                : t({ en: 'Join Class', zh: '加入課堂' }, lang)}
+            </span>
+          </button>
+        )}
+
+        {!projectorMode && !joinedRoom && onEnterTeacherMode && (
+          <button
+            type="button"
+            className="hud-btn hud-teacher-btn"
+            onClick={() => {
+              sound.click();
+              onEnterTeacherMode();
+            }}
+            title={t({ en: 'Open Teacher Studio & Projector', zh: '開啟老師控制台與投影模式' }, lang)}
+          >
+            <MonitorPlay size={13} />
+            <span>{t({ en: 'Teacher', zh: '老師模式' }, lang)}</span>
+          </button>
+        )}
+
+        {!joinedRoom && (
+          <button
+            type="button"
+            className="hud-btn hud-gm-btn quiet-util"
+            onClick={() => {
+              sound.click();
+              onToggleGm();
+            }}
+            title="Teacher GM Console (Shift+G)"
+            aria-label="Teacher GM Console"
+          >
+            <Sliders size={13} />
+            <span>{t(UI_COPY.gmConsole, lang)}</span>
+          </button>
+        )}
       </div>
     </header>
   );
