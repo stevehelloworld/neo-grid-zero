@@ -10,10 +10,10 @@ while (charge < 12) {
 export const CH05_LOCKS: BreachLock[] = [
   {
     id: 'ch05-lock-1',
-    title: { en: 'SURGE LOCK 01 // LOOP COUNT', zh: '電塔鎖 01 // 迴圈執行次數' },
+    title: { en: 'LOCK 01 // LOOP COUNT', zh: '電圈鎖 01 // 迴圈次數' },
     prompt: {
       en: 'How many times does the loop body execute?',
-      zh: '以下迴圈本體總共會執行幾次？',
+      zh: '以下迴圈會印出幾次數字？',
     },
     code: `for (int i = 1; i <= 5; i += 2) {
     System.out.print(i);
@@ -26,8 +26,8 @@ export const CH05_LOCKS: BreachLock[] = [
     ],
     correctIndex: 0,
     explanation: {
-      en: 'i takes values 1, 3, and 5 (all <= 5). Next update sets i = 7, making 7 <= 5 false and stopping the loop after 3 iterations.',
-      zh: 'i 依序為 1、3、5，皆符合 <= 5。下一次更新 i 變成 7，條件為 false 停止，共執行 3 次。',
+      en: 'i hits 1, 3, and 5 (3 runs), then stops at 7.',
+      zh: 'i 依序為 1、3、5 共 3 次，變成 7 時條件結束。',
     },
     traceSource: `for (int i = 1; i <= 5; i += 2) {
     System.out.print(i);
@@ -35,10 +35,10 @@ export const CH05_LOCKS: BreachLock[] = [
   },
   {
     id: 'ch05-lock-2',
-    title: { en: 'SURGE LOCK 02 // SENTINEL STOP', zh: '電塔鎖 02 // 哨兵結束訊號' },
+    title: { en: 'LOCK 02 // SENTINEL STOP', zh: '電圈鎖 02 // 哨兵停損' },
     prompt: {
-      en: 'A loop adds sensor readings until the sentinel -1 appears. What total is returned for 4, 7, -1, 20?',
-      zh: '迴圈累加讀值直到遇到哨兵值 -1 才停止。輸入 4, 7, -1, 20 時應加總出多少？',
+      en: 'Sum numbers until -1 appears. What total comes from: 4, 7, -1, 20?',
+      zh: '累加讀值直到遇到 -1 就停止。輸入 4, 7, -1, 20 總和為多少？',
     },
     options: [
       { en: '11', zh: '11' },
@@ -48,16 +48,16 @@ export const CH05_LOCKS: BreachLock[] = [
     ],
     correctIndex: 0,
     explanation: {
-      en: 'A sentinel signals end-of-input: it stops the loop immediately, so -1 and anything after it (20) are never added.',
-      zh: '哨兵值用來通知結束讀取，因此 -1 本身與後方的 20 都不會計入總和（4 + 7 = 11）。',
+      en: 'Stop on -1 before adding, so only 4 + 7 = 11 counts.',
+      zh: '遇到 -1 立刻停止且不計入總和，因此為 4 + 7 = 11。',
     },
   },
   {
     id: 'ch05-lock-3',
-    title: { en: 'SURGE LOCK 03 // FIX NONTERMINATING LOOP', zh: '電塔鎖 03 // 修復無窮迴圈' },
+    title: { en: 'LOCK 03 // FIX INFINITE LOOP', zh: '電圈鎖 03 // 修復無窮迴圈' },
     prompt: {
-      en: 'Which replacement inside the loop makes charge reach the target instead of running forever?',
-      zh: '將迴圈內的指令換成哪一行，才能讓 charge 正常達標並結束迴圈？',
+      en: 'Which line lets charge reach 12 instead of looping forever?',
+      zh: '換成哪一行才能讓 charge 充到 12 正常結束？',
     },
     code: `int charge = 0;
 while (charge < 12) {
@@ -71,15 +71,23 @@ while (charge < 12) {
     ],
     correctIndex: 0,
     explanation: {
-      en: 'charge must move toward the termination condition (charge >= 12). Increasing by 3 each step guarantees termination at 12.',
-      zh: '迴圈更新必須朝終止條件前進。每次增加 3 會讓 charge 在 12 時使 charge < 12 變成 false。',
+      en: 'charge += 3; moves charge upward toward >= 12.',
+      zh: 'charge += 3; 會讓數值朝著 >= 12 前進並停止。',
     },
   },
 ];
 
 export const CH05_STARTER_CODE = `static int rounds(int start, int gain, int target) {
-    // start >= 0, gain > 0. Return 0 if start already >= target.
-    return 0;
+    // Start at \`start\`. Add \`gain\` each shot until charge >= target.
+    // Return how many shots (count) it takes!
+    // Example 1: rounds(3, 4, 14) -> 3   (3 -> 7 -> 11 -> 15)
+    // Example 2: rounds(15, 4, 15) -> 0  (already >= target)
+    int charge = start;
+    int count = 0;
+
+    // TODO: write a while (charge < target) loop here
+
+    return count;
 }`;
 
 export interface Ch05TrialSpec {

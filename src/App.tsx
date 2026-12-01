@@ -125,7 +125,6 @@ export const App: React.FC = () => {
   const [gmOpen, setGmOpen] = useState(false);
   const [cutIn, setCutIn] = useState<CutInData | null>(null);
   const [guideSeq, setGuideSeq] = useState(0);
-  const [suppressAutoBriefing, setSuppressAutoBriefing] = useState(false);
 
   // Classroom Teacher state
   const [teacherRoomCode, setTeacherRoomCode] = useState<string>(() =>
@@ -236,7 +235,6 @@ export const App: React.FC = () => {
   }, []);
 
   const handlePhaseChange = useCallback((nextPhase: PhaseId) => {
-    setSuppressAutoBriefing(false);
     setActivePhase(nextPhase);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
@@ -245,12 +243,10 @@ export const App: React.FC = () => {
     (chapterId: number, forcedPhase?: PhaseId, fromGm = false) => {
       const ch = CAMPAIGN_CHAPTERS.find((c) => c.id === chapterId);
       const targetPhase = forcedPhase ?? 'recon';
-      const willShowBriefing = targetPhase !== 'debrief' && !fromGm && !state.skipBriefings;
-      setSuppressAutoBriefing(fromGm);
       setActiveChapterId(chapterId);
       setActivePhase(targetPhase);
       window.scrollTo({ top: 0, behavior: 'smooth' });
-      if (!willShowBriefing) {
+      if (!fromGm) {
         triggerCutIn({
           tag: ch?.code ?? `SEC-${String(chapterId).padStart(2, '0')}`,
           title: `${(ch?.title.en ?? 'SECTOR').toUpperCase()} // ENGAGED`,
@@ -258,12 +254,11 @@ export const App: React.FC = () => {
         });
       }
     },
-    [state.skipBriefings, triggerCutIn],
+    [triggerCutIn],
   );
 
   const applyChaosPayload = useCallback(
     (payload: ChaosPayload, switchChapter = true) => {
-      setSuppressAutoBriefing(true);
       if (payload.kind === 'reactor') {
         if (switchChapter) openChapter(1, 'battle', true);
         setChaosWaveTrigger((prev) => ({ wave: payload.wave, seq: (prev?.seq ?? 0) + 1 }));
@@ -446,9 +441,10 @@ export const App: React.FC = () => {
     onUnlockChip: unlockChip,
     onBackToMap: () => setActiveChapterId(null),
     onCutIn: triggerCutIn,
-    suppressAutoBriefing,
-    skipBriefings: Boolean(state.skipBriefings),
-    onSetSkipBriefings: (next: boolean) =>
+    suppressAutoBriefing: true,
+    guideRequestSeq: guideSeq,
+    skipBriefings: true,
+    onToggleSkipBriefings: (next: boolean) =>
       setState((prev) => ({ ...prev, skipBriefings: next })),
   };
 
@@ -652,31 +648,24 @@ export const App: React.FC = () => {
             setGmOpen(false);
           }}
           onInjectReactorWave={(wave) => {
-            setSuppressAutoBriefing(true);
             setChaosWaveTrigger((prev) => ({ wave, seq: (prev?.seq ?? 0) + 1 }));
           }}
           onInjectMarketWave={(wave) => {
-            setSuppressAutoBriefing(true);
             setChaosMarketTrigger((prev) => ({ wave, seq: (prev?.seq ?? 0) + 1 }));
           }}
           onInjectRouteString={(route) => {
-            setSuppressAutoBriefing(true);
             setChaosRouteTrigger((prev) => ({ route, seq: (prev?.seq ?? 0) + 1 }));
           }}
           onInjectSentinelDrone={(drone) => {
-            setSuppressAutoBriefing(true);
             setChaosDroneTrigger((prev) => ({ drone, seq: (prev?.seq ?? 0) + 1 }));
           }}
           onInjectSurgeCharge={(spec) => {
-            setSuppressAutoBriefing(true);
             setChaosChargeTrigger((prev) => ({ ...spec, seq: (prev?.seq ?? 0) + 1 }));
           }}
           onInjectScannerStream={(stream) => {
-            setSuppressAutoBriefing(true);
             setChaosSignalTrigger((prev) => ({ stream, seq: (prev?.seq ?? 0) + 1 }));
           }}
           onInjectRadarRows={(rows) => {
-            setSuppressAutoBriefing(true);
             setChaosRowsTrigger((prev) => ({ rows, seq: (prev?.seq ?? 0) + 1 }));
           }}
           onImportState={(next) => {

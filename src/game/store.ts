@@ -41,8 +41,8 @@ export function createInitialState(): CampaignState {
   return {
     version: 1,
     lang: 'en',
-    seenWelcome: false,
-    skipBriefings: false,
+    seenWelcome: true,
+    skipBriefings: true,
     unlockedChips: [],
     chapters: {},
   };

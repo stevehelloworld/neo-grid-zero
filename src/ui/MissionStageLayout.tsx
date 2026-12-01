@@ -32,6 +32,7 @@ export interface MissionStageLayoutProps {
   autoPlaySeq: number;
   stdout: string;
   lang: Lang;
+  defaultTraceCollapsed?: boolean;
   children: React.ReactNode;
 }
 
@@ -46,6 +47,7 @@ export const MissionStageLayout: React.FC<MissionStageLayoutProps> = ({
   autoPlaySeq,
   stdout,
   lang,
+  defaultTraceCollapsed = false,
   children,
 }) => {
   return (
@@ -84,6 +86,7 @@ export const MissionStageLayout: React.FC<MissionStageLayoutProps> = ({
           stdout={stdout}
           lang={lang}
           autoPlayTrigger={autoPlaySeq}
+          defaultCollapsed={defaultTraceCollapsed}
         />
       </div>
 

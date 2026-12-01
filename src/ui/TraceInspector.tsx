@@ -11,6 +11,7 @@ export interface TraceInspectorProps {
   stdout: string;
   lang: Lang;
   autoPlayTrigger?: number;
+  defaultCollapsed?: boolean;
 }
 
 export const TraceInspector: React.FC<TraceInspectorProps> = ({
@@ -20,17 +21,24 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
   stdout,
   lang,
   autoPlayTrigger = 0,
+  defaultCollapsed = false,
 }) => {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<0.5 | 1 | 2.5>(1);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(defaultCollapsed);
+
+  useEffect(() => {
+    setCollapsed(defaultCollapsed);
+  }, [defaultCollapsed]);
 
   useEffect(() => {
     if (autoPlayTrigger > 0 && frames.length > 0) {
       setPlaying(true);
-      setCollapsed(false);
+      if (!defaultCollapsed) {
+        setCollapsed(false);
+      }
     }
-  }, [autoPlayTrigger, frames.length]);
+  }, [autoPlayTrigger, frames.length, defaultCollapsed]);
 
   useEffect(() => {
     if (!playing || frames.length === 0) return;

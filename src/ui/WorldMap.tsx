@@ -35,7 +35,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({
   const [hoveredId, setHoveredId] = useState<number | null>(null);
   const [showArchive, setShowArchive] = useState(false);
   const [cityImgErr, setCityImgErr] = useState(false);
-  const [welcomeOpen, setWelcomeOpen] = useState(() => !state.seenWelcome);
+  const [welcomeOpen, setWelcomeOpen] = useState(false);
   const lang: Lang = state.lang;
 
   useEffect(() => {
