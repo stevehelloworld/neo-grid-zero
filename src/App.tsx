@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Lock, LogOut, Radio } from 'lucide-react';
 import { sound } from './engine/audio/synth';
 import { StudentRoomClient, TeacherRoomHost } from './engine/classroom/roomSync';
@@ -26,16 +26,19 @@ import { ChipBayModal } from './ui/ChipBayModal';
 import { CutInBanner, CutInData } from './ui/CutInBanner';
 import { GmConsole } from './ui/GmConsole';
 import { JoinClassModal } from './ui/JoinClassModal';
-import { Ch01Mission } from './ui/missions/Ch01Mission';
-import { Ch02Mission } from './ui/missions/Ch02Mission';
-import { Ch03Mission } from './ui/missions/Ch03Mission';
-import { Ch04Mission } from './ui/missions/Ch04Mission';
-import { Ch05Mission } from './ui/missions/Ch05Mission';
-import { Ch06Mission } from './ui/missions/Ch06Mission';
-import { Ch07Mission } from './ui/missions/Ch07Mission';
-import { TeacherStudio } from './ui/teacher/TeacherStudio';
 import { TopBar } from './ui/TopBar';
 import { WorldMap } from './ui/WorldMap';
+
+const Ch01Mission = lazy(() => import('./ui/missions/Ch01Mission').then((m) => ({ default: m.Ch01Mission })));
+const Ch02Mission = lazy(() => import('./ui/missions/Ch02Mission').then((m) => ({ default: m.Ch02Mission })));
+const Ch03Mission = lazy(() => import('./ui/missions/Ch03Mission').then((m) => ({ default: m.Ch03Mission })));
+const Ch04Mission = lazy(() => import('./ui/missions/Ch04Mission').then((m) => ({ default: m.Ch04Mission })));
+const Ch05Mission = lazy(() => import('./ui/missions/Ch05Mission').then((m) => ({ default: m.Ch05Mission })));
+const Ch06Mission = lazy(() => import('./ui/missions/Ch06Mission').then((m) => ({ default: m.Ch06Mission })));
+const Ch07Mission = lazy(() => import('./ui/missions/Ch07Mission').then((m) => ({ default: m.Ch07Mission })));
+const Ch08Mission = lazy(() => import('./ui/missions/Ch08Mission').then((m) => ({ default: m.Ch08Mission })));
+const Ch09Mission = lazy(() => import('./ui/missions/Ch09Mission').then((m) => ({ default: m.Ch09Mission })));
+const TeacherStudio = lazy(() => import('./ui/teacher/TeacherStudio').then((m) => ({ default: m.TeacherStudio })));
 
 const STUDENT_PROFILE_KEY = 'neo-grid-student-profile';
 const TEACHER_ROOM_KEY = 'neo-grid-teacher-room';
@@ -175,6 +178,8 @@ export const App: React.FC = () => {
   const [chaosChargeTrigger, setChaosChargeTrigger] = useState<{ start: number; gain: number; target: number; seq: number } | null>(null);
   const [chaosSignalTrigger, setChaosSignalTrigger] = useState<{ stream: string; seq: number } | null>(null);
   const [chaosRowsTrigger, setChaosRowsTrigger] = useState<{ rows: number; seq: number } | null>(null);
+  const [chaosVaultTrigger, setChaosVaultTrigger] = useState<{ id: string; startEnergy: number; drainAmount: number; seq: number } | null>(null);
+  const [chaosSquadronTrigger, setChaosSquadronTrigger] = useState<{ aName: string; aPower: number; bName: string; bPower: number; seq: number } | null>(null);
 
   useEffect(() => {
     saveCampaignState(state);
@@ -280,6 +285,12 @@ export const App: React.FC = () => {
       } else if (payload.kind === 'radar') {
         if (switchChapter) openChapter(7, 'battle', true);
         setChaosRowsTrigger((prev) => ({ rows: payload.rows, seq: (prev?.seq ?? 0) + 1 }));
+      } else if (payload.kind === 'vault') {
+        if (switchChapter) openChapter(8, 'battle', true);
+        setChaosVaultTrigger((prev) => ({ ...payload.spec, seq: (prev?.seq ?? 0) + 1 }));
+      } else if (payload.kind === 'squadron') {
+        if (switchChapter) openChapter(9, 'battle', true);
+        setChaosSquadronTrigger((prev) => ({ ...payload.pair, seq: (prev?.seq ?? 0) + 1 }));
       }
     },
     [openChapter],
@@ -496,73 +507,97 @@ export const App: React.FC = () => {
         />
       )}
 
-      {activeChapterId === 1 && (
-        <Ch01Mission
-          {...sharedMissionProps}
-          progress={getChapterProgress(state, 1)}
-          onUpdateProgress={(up) => updateChapterProgress(1, up)}
-          onOpenChapter={(id) => openChapter(id)}
-          chaosWaveTrigger={chaosWaveTrigger}
-        />
-      )}
+      {activeChapterId !== null && (
+        <Suspense fallback={<div className="loading-stage mono">LOADING SECTOR…</div>}>
+          {activeChapterId === 1 && (
+            <Ch01Mission
+              {...sharedMissionProps}
+              progress={getChapterProgress(state, 1)}
+              onUpdateProgress={(up) => updateChapterProgress(1, up)}
+              onOpenChapter={(id) => openChapter(id)}
+              chaosWaveTrigger={chaosWaveTrigger}
+            />
+          )}
 
-      {activeChapterId === 2 && (
-        <Ch02Mission
-          {...sharedMissionProps}
-          progress={getChapterProgress(state, 2)}
-          onUpdateProgress={(up) => updateChapterProgress(2, up)}
-          onOpenChapter={(id) => openChapter(id)}
-          chaosWaveTrigger={chaosMarketTrigger}
-        />
-      )}
+          {activeChapterId === 2 && (
+            <Ch02Mission
+              {...sharedMissionProps}
+              progress={getChapterProgress(state, 2)}
+              onUpdateProgress={(up) => updateChapterProgress(2, up)}
+              onOpenChapter={(id) => openChapter(id)}
+              chaosWaveTrigger={chaosMarketTrigger}
+            />
+          )}
 
-      {activeChapterId === 3 && (
-        <Ch03Mission
-          {...sharedMissionProps}
-          progress={getChapterProgress(state, 3)}
-          onUpdateProgress={(up) => updateChapterProgress(3, up)}
-          onOpenChapter={(id) => openChapter(id)}
-          chaosRouteTrigger={chaosRouteTrigger}
-        />
-      )}
+          {activeChapterId === 3 && (
+            <Ch03Mission
+              {...sharedMissionProps}
+              progress={getChapterProgress(state, 3)}
+              onUpdateProgress={(up) => updateChapterProgress(3, up)}
+              onOpenChapter={(id) => openChapter(id)}
+              chaosRouteTrigger={chaosRouteTrigger}
+            />
+          )}
 
-      {activeChapterId === 4 && (
-        <Ch04Mission
-          {...sharedMissionProps}
-          progress={getChapterProgress(state, 4)}
-          onUpdateProgress={(up) => updateChapterProgress(4, up)}
-          onOpenChapter={(id) => openChapter(id)}
-          chaosDroneTrigger={chaosDroneTrigger}
-        />
-      )}
+          {activeChapterId === 4 && (
+            <Ch04Mission
+              {...sharedMissionProps}
+              progress={getChapterProgress(state, 4)}
+              onUpdateProgress={(up) => updateChapterProgress(4, up)}
+              onOpenChapter={(id) => openChapter(id)}
+              chaosDroneTrigger={chaosDroneTrigger}
+            />
+          )}
 
-      {activeChapterId === 5 && (
-        <Ch05Mission
-          {...sharedMissionProps}
-          progress={getChapterProgress(state, 5)}
-          onUpdateProgress={(up) => updateChapterProgress(5, up)}
-          onOpenChapter={(id) => openChapter(id)}
-          chaosChargeTrigger={chaosChargeTrigger}
-        />
-      )}
+          {activeChapterId === 5 && (
+            <Ch05Mission
+              {...sharedMissionProps}
+              progress={getChapterProgress(state, 5)}
+              onUpdateProgress={(up) => updateChapterProgress(5, up)}
+              onOpenChapter={(id) => openChapter(id)}
+              chaosChargeTrigger={chaosChargeTrigger}
+            />
+          )}
 
-      {activeChapterId === 6 && (
-        <Ch06Mission
-          {...sharedMissionProps}
-          progress={getChapterProgress(state, 6)}
-          onUpdateProgress={(up) => updateChapterProgress(6, up)}
-          onOpenChapter={(id) => openChapter(id)}
-          chaosSignalTrigger={chaosSignalTrigger}
-        />
-      )}
+          {activeChapterId === 6 && (
+            <Ch06Mission
+              {...sharedMissionProps}
+              progress={getChapterProgress(state, 6)}
+              onUpdateProgress={(up) => updateChapterProgress(6, up)}
+              onOpenChapter={(id) => openChapter(id)}
+              chaosSignalTrigger={chaosSignalTrigger}
+            />
+          )}
 
-      {activeChapterId === 7 && (
-        <Ch07Mission
-          {...sharedMissionProps}
-          progress={getChapterProgress(state, 7)}
-          onUpdateProgress={(up) => updateChapterProgress(7, up)}
-          chaosRowsTrigger={chaosRowsTrigger}
-        />
+          {activeChapterId === 7 && (
+            <Ch07Mission
+              {...sharedMissionProps}
+              progress={getChapterProgress(state, 7)}
+              onUpdateProgress={(up) => updateChapterProgress(7, up)}
+              onOpenChapter={(id) => openChapter(id)}
+              chaosRowsTrigger={chaosRowsTrigger}
+            />
+          )}
+
+          {activeChapterId === 8 && (
+            <Ch08Mission
+              {...sharedMissionProps}
+              progress={getChapterProgress(state, 8)}
+              onUpdateProgress={(up) => updateChapterProgress(8, up)}
+              onOpenChapter={(id) => openChapter(id)}
+              chaosVaultTrigger={chaosVaultTrigger}
+            />
+          )}
+
+          {activeChapterId === 9 && (
+            <Ch09Mission
+              {...sharedMissionProps}
+              progress={getChapterProgress(state, 9)}
+              onUpdateProgress={(up) => updateChapterProgress(9, up)}
+              chaosSquadronTrigger={chaosSquadronTrigger}
+            />
+          )}
+        </Suspense>
       )}
     </>
   );
@@ -570,7 +605,8 @@ export const App: React.FC = () => {
   return (
     <div className="app-shell">
       {role === 'teacher' ? (
-        <TeacherStudio
+        <Suspense fallback={<div className="loading-stage mono">LOADING TEACHER STUDIO…</div>}>
+          <TeacherStudio
           roomCode={teacherRoomCode}
           transportStatus={teacherStatus}
           students={students}
@@ -624,6 +660,7 @@ export const App: React.FC = () => {
           }}
           projectorContent={renderMissionStage(true)}
         />
+        </Suspense>
       ) : (
         renderMissionStage(false)
       )}
@@ -667,6 +704,12 @@ export const App: React.FC = () => {
           }}
           onInjectRadarRows={(rows) => {
             setChaosRowsTrigger((prev) => ({ rows, seq: (prev?.seq ?? 0) + 1 }));
+          }}
+          onInjectVaultCase={(spec) => {
+            setChaosVaultTrigger((prev) => ({ ...spec, seq: (prev?.seq ?? 0) + 1 }));
+          }}
+          onInjectSquadronPair={(pair) => {
+            setChaosSquadronTrigger((prev) => ({ ...pair, seq: (prev?.seq ?? 0) + 1 }));
           }}
           onImportState={(next) => {
             setState(next);

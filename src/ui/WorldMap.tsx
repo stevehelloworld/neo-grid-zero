@@ -132,7 +132,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({
           }}
         >
           <Lock size={12} />
-          <span>Act III–V (08–15)</span>
+          <span>Act IV–V (10–15)</span>
         </button>
 
         <div className="world-corner-pill mono">

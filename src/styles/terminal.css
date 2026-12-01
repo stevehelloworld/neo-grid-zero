@@ -3888,3 +3888,20 @@ p {
     width: 48px;
   }
 }
+
+
+.topbar.topbar-projector-sub {
+  min-height: 40px;
+  padding: 4px 16px;
+  background: rgba(9, 15, 27, 0.85);
+}
+
+.loading-stage {
+  min-height: 52vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #67e8f9;
+  font-size: 13px;
+  letter-spacing: 0.1em;
+}

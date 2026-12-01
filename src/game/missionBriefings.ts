@@ -298,10 +298,87 @@ export const MISSION_BRIEFINGS: Record<number, ChapterBriefingSpec> = {
         { en: 'Join lines with "\\n" (no trailing newline, sweep(0) -> "").', zh: '列間加 "\\n" 但最末行不可加（sweep(0) 回傳 ""）。' },
       ],
       bossName: { en: 'QUADRATIC HYDRA', zh: '平方九頭蛇' },
-      clearTitle: { en: 'Quadratic Hydra Defeated!', zh: 'Act I & II 全 7 章破關！' },
+      clearTitle: { en: 'Quadratic Hydra Defeated!', zh: 'Act II 平方九頭蛇擊破！' },
       takeaway: {
         en: 'Guard fenceposts cleanly: append "\\n" only when r < rows so no trailing newline leaks.',
         zh: '只要在 r < rows 時才補 "\\n"，就能乾淨避開最常見的柵欄柱尾行換行錯誤。',
+      },
+    },
+  },
+  8: {
+    recon: {
+      title: { en: 'Seal Exposed Vault Fields', zh: '測試欄位外洩與 private 封裝' },
+      steps: [
+        { en: 'Notice public energy lets u.energy = -999 corrupt the vault.', zh: '點「試著入侵」觀察 public 欄位被外部直接改壞的情況。' },
+        { en: 'Toggle to private int energy and test valid u.drain(40).', zh: '切換成 private int energy 並用 u.drain(40) 驗證合法扣款。' },
+      ],
+      clearTitle: { en: 'Vault Guard Online!', zh: '金庫防護上鎖！' },
+      takeaway: {
+        en: 'private fields force callers to pass through validated constructors and mutator methods.',
+        zh: '把欄位宣告為 private，就能逼迫所有外部程式經由建構子與方法驗證規則。',
+      },
+    },
+    breach: {
+      title: { en: 'Crack 3 Encapsulation Locks', zh: '破解三道物件封裝邏輯鎖' },
+      steps: [
+        { en: 'Separate instance fields from constructor parameters with this.', zh: '用 this 區分同名的物件欄位與建構子參數。' },
+        { en: 'Verify valid constructor rules (exact class name, no return type).', zh: '檢查建構子必須與類別同名且連 void 都不能寫。' },
+      ],
+      clearTitle: { en: 'Foundry Breached!', zh: '工廠機甲邏輯鎖破解！' },
+      takeaway: {
+        en: 'Constructors have no return type and initialize private state safely using this.field.',
+        zh: '建構子沒有回傳型別，並使用 this.欄位 幫新物件建立合法初始狀態。',
+      },
+    },
+    battle: {
+      title: { en: 'Seal Leaked Chassis', zh: '封鎖外洩裝甲' },
+      steps: [
+        { en: 'Keep id and energy private; clamp startEnergy < 0 to 0.', zh: '確保 id 與 energy 為 private，且建構子將負初始電量設為 0。' },
+        { en: 'Implement drain(amount): return false if amount < 0 or > energy.', zh: '實作 drain(amount)：不合法就維持電量不變並回傳 false。' },
+      ],
+      bossName: { en: 'LEAKED CHASSIS', zh: '外洩裝甲' },
+      clearTitle: { en: 'Leaked Chassis Sealed!', zh: '外洩裝甲已封鎖！' },
+      takeaway: {
+        en: 'Class invariants hold when private state can only change inside guarded methods.',
+        zh: '只要欄位私有且建構子與修改方法都有防守檢查，物件狀態永遠安全一致。',
+      },
+    },
+  },
+  9: {
+    recon: {
+      title: { en: 'Inspect Reference Aliasing', zh: '實測物件參照別名（Aliasing）' },
+      steps: [
+        { en: 'Run b.boost(20) while b = a to watch BOTH a and b mutate.', zh: '在 Squad b = a; 狀態下執行 b.boost(20)，觀察 a 為何跟著變 70！' },
+        { en: 'Switch to new Squad("B", 50) to spawn a distinct object.', zh: '改寫成 new Squad("B", 50) 才真正獨立出第二台機甲。' },
+      ],
+      clearTitle: { en: 'Aliasing Trap Neutralized!', zh: '參照別名陷阱已解除！' },
+      takeaway: {
+        en: 'Assignment (b = a) copies a reference handle; only new allocates a separate object.',
+        zh: '變數賦值 b = a 只會複製同一把物件鑰匙；只有 new 才會真正蓋出新物件。',
+      },
+    },
+    breach: {
+      title: { en: 'Crack 3 Squadron Link Locks', zh: '破解三道物件聯防邏輯鎖' },
+      steps: [
+        { en: 'Trace shared aliases, static class members, and pure queries.', zh: '釐清參照共用、static 類別方法與純查詢函式的差別。' },
+      ],
+      clearTitle: { en: 'Squadron Bus Synchronized!', zh: '聯防總線破解成功！' },
+      takeaway: {
+        en: 'static helpers belong to the class and inspect object parameters without mutating them.',
+        zh: 'static 輔助方法屬於整個類別，比較傳入物件時只讀取欄位狀態、不該偷偷修改它們。',
+      },
+    },
+    battle: {
+      title: { en: 'Defeat Mirror Specter', zh: '擊破鏡像幽靈' },
+      steps: [
+        { en: 'Compare a.getPower() and b.getPower(), or return "TIE" on equal power.', zh: '比較 a.getPower() 與 b.getPower() 回傳較強小隊名稱，平手回傳 "TIE"。' },
+        { en: 'Never mutate a or b with boost() inside stronger().', zh: '絕對不要在 stronger() 裡面呼叫 boost() 更動兩隊戰力。' },
+      ],
+      bossName: { en: 'MIRROR SPECTER', zh: '鏡像幽靈' },
+      clearTitle: { en: 'Act III Squadron Link Complete!', zh: 'Act III 雙機聯防破關！' },
+      takeaway: {
+        en: 'Pure comparison methods leave caller objects untouched while cleanly breaking ties.',
+        zh: '純查詢比較方法既能處理平手邊界，又能完整保留呼叫端的物件狀態不被破壞。',
       },
     },
   },

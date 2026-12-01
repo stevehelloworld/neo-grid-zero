@@ -78,7 +78,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     : [];
 
   return (
-    <header className="topbar">
+    <header className={`topbar ${projectorMode ? 'topbar-projector-sub' : ''}`}>
       <div className="topbar-left">
         {activeChapter ? (
           <>
@@ -147,7 +147,8 @@ export const TopBar: React.FC<TopBarProps> = ({
         </nav>
       )}
 
-      <div className="topbar-right">
+      {!projectorMode && (
+        <div className="topbar-right">
         <button
           type="button"
           className="hud-btn hud-guide-btn"
@@ -200,7 +201,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
         </button>
 
-        {!projectorMode && onOpenJoin && (
+        {onOpenJoin && (
           <button
             type="button"
             className={`hud-btn ${joinedRoom ? 'hud-room-pill' : ''}`}
@@ -223,7 +224,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
         )}
 
-        {!projectorMode && !joinedRoom && onEnterTeacherMode && (
+        {!joinedRoom && onEnterTeacherMode && (
           <button
             type="button"
             className="hud-btn hud-teacher-btn"
@@ -253,7 +254,8 @@ export const TopBar: React.FC<TopBarProps> = ({
             <span>{t(UI_COPY.gmConsole, lang)}</span>
           </button>
         )}
-      </div>
+        </div>
+      )}
     </header>
   );
 };

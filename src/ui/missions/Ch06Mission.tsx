@@ -151,11 +151,13 @@ export const Ch06Mission: React.FC<Ch06MissionProps> = ({
     setAutoPlaySeq((s) => s + 1);
     if (tr.passed) {
       sound.shieldBreak();
+      fireCue('shield', `STREAK ${tr.actual}!`);
       setChaosNote(`GM Chaos "${clean}" → ${tr.actual} ✓`);
       setFeedbackBar(null);
       onCutIn({ tag: 'GM CHAOS', title: `STREAK ${tr.actual} VERIFIED!`, tone: 'lime' });
     } else {
       sound.hitError();
+      fireCue('overload', 'SCANNER FAIL!');
       setChaosNote(`GM Chaos "${clean}" failed: got ${tr.actual ?? 'ERR'}, need ${spec.expected}`);
       setFeedbackBar({ mood: 'danger', text: `Stream "${clean}" returned ${tr.actual ?? 'ERR'}, expected ${spec.expected}.` });
       onCutIn({ tag: 'GM CHAOS', title: 'SCANNER MISMATCH!', tone: 'danger' });
@@ -462,7 +464,9 @@ export const Ch06Mission: React.FC<Ch06MissionProps> = ({
               onClick={handleStepRecon}
             >
               <StepForward size={15} />
-              <span>STEP PULSE ({cursorIdx + 1} / {RECON_STREAM.length})</span>
+              <span>
+                {lang === 'zh-Hant' ? '掃描脈衝 STEP' : 'STEP PULSE'} ({cursorIdx + 1} / {RECON_STREAM.length})
+              </span>
             </button>
           ) : (
             <>
@@ -524,6 +528,7 @@ export const Ch06Mission: React.FC<Ch06MissionProps> = ({
           solvedLocks={solvedLocks}
           lang={lang}
           onMistake={() => {
+            fireCue('overload', 'WRONG LOCK!');
             onUpdateProgress((p) => ({ ...p, breachMistakes: p.breachMistakes + 1 }));
             setFeedbackBar({
               mood: 'danger',

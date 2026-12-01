@@ -175,6 +175,7 @@ export const Ch04Mission: React.FC<Ch04MissionProps> = ({
     );
     if (flight.passed) {
       sound.shieldBreak();
+      fireCue('shield', `${flight.drone.callsign} CLEAR!`);
       setChaosBanner(
         `GM CHAOS DRONE ${flight.drone.callsign} → ${flight.actual} (VERIFIED)`,
       );
@@ -182,6 +183,7 @@ export const Ch04Mission: React.FC<Ch04MissionProps> = ({
       onCutIn({ tag: 'GM DRONE', title: `ROUTED → ${flight.actual}`, tone: 'lime' });
     } else {
       sound.hitError();
+      fireCue('overload', `${flight.drone.callsign} CRASH!`);
       setChaosBanner(
         `GM CHAOS DRONE ${flight.drone.callsign} CRASHED (${flight.actual}, need ${flight.drone.expected})`,
       );
@@ -242,7 +244,7 @@ export const Ch04Mission: React.FC<Ch04MissionProps> = ({
         text:
           lang === 'zh-Hant'
             ? `${drone.callsign} (age=${drone.age}, trained=${drone.trained}, mentor=${drone.mentor}) 不符合 ${lane} 規則！`
-            : `${drone.callsign} cannot enter ${lane}—recheck the priority order!`,
+            : `${drone.callsign} (age=${drone.age}, trained=${drone.trained}, mentor=${drone.mentor}) cannot enter ${lane}—recheck the priority order!`,
       });
       return;
     }
@@ -620,6 +622,7 @@ export const Ch04Mission: React.FC<Ch04MissionProps> = ({
           solvedLocks={solvedLocks}
           lang={lang}
           onMistake={() => {
+            fireCue('overload', 'WRONG LOCK!');
             onUpdateProgress((p) => ({ ...p, breachMistakes: p.breachMistakes + 1 }));
             setFeedbackBar({
               mood: 'danger',

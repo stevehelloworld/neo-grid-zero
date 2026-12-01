@@ -103,6 +103,7 @@ export class Evaluator {
   private methods = new Map<string, MethodNode>();
   private classes = new Map<string, ClassDef>();
   private currentThis: JObjectInstance | null = null;
+  private currentClass: ClassDef | null = null;
 
   constructor(options: RunOptions = {}) {
     this.maxSteps = options.maxSteps ?? 1500;
@@ -502,7 +503,16 @@ export class Evaluator {
         if (this.currentThis && expr.name in this.currentThis.fields) {
           return this.currentThis.fields[expr.name];
         }
-        if (expr.name === 'System' || expr.name === 'Math' || expr.name === 'Integer' || expr.name === 'Double' || expr.name === 'Arrays') {
+        const staticSlot = this.currentClass?.staticFields.get(expr.name);
+        if (staticSlot) return staticSlot.value;
+        if (
+          expr.name === 'System' ||
+          expr.name === 'Math' ||
+          expr.name === 'Integer' ||
+          expr.name === 'Double' ||
+          expr.name === 'Arrays' ||
+          this.classes.has(expr.name)
+        ) {
           return { type: 'object', value: { className: expr.name, fields: {}, id: 0 }, className: expr.name };
         }
         throw new VMRuntimeError(`Variable "${expr.name}" has not been declared.`, expr.line, 'runtime');
@@ -691,8 +701,11 @@ export class Evaluator {
     const args = argExprs.map((a) => this.evalExpr(a, scope));
 
     if (callee.kind === 'Id') {
-      const m = this.findMethod(callee.name);
-      if (m) return this.invokeMethod(m, args, this.currentThis, line);
+      const m = this.currentClass?.methods.get(callee.name) ?? this.findMethod(callee.name);
+      if (m) {
+        const ownerCls = this.currentClass?.methods.has(callee.name) ? this.currentClass : null;
+        return this.invokeMethod(m, args, this.currentThis, line, ownerCls);
+      }
       throw new VMRuntimeError(`Unknown method "${callee.name}".`, line, 'runtime');
     }
 
@@ -743,9 +756,9 @@ export class Evaluator {
       // Class instance or static method
       if (target.type === 'object') {
         const inst = target.value as JObjectInstance;
-        const cls = this.classes.get(inst.className);
+        const cls = this.classes.get(inst.className) ?? null;
         const m = cls?.methods.get(prop);
-        if (m) return this.invokeMethod(m, args, inst.id === 0 ? null : inst, line);
+        if (m) return this.invokeMethod(m, args, inst.id === 0 ? null : inst, line, cls);
       }
     }
 
@@ -885,15 +898,24 @@ export class Evaluator {
       scope.declare(p.name, this.typeName(p.typeRef), args[idx] ?? NULL_VAL, line);
     });
     const prevThis = this.currentThis;
+    const prevClass = this.currentClass;
     this.currentThis = inst;
+    this.currentClass = this.classes.get(inst.className) ?? null;
     try {
       for (const s of ctor.body) this.execStmt(s, scope);
     } finally {
       this.currentThis = prevThis;
+      this.currentClass = prevClass;
     }
   }
 
-  private invokeMethod(method: MethodNode, args: JValue[], thisObj: JObjectInstance | null, line: number): JValue {
+  private invokeMethod(
+    method: MethodNode,
+    args: JValue[],
+    thisObj: JObjectInstance | null,
+    line: number,
+    ownerClass: ClassDef | null = null,
+  ): JValue {
     if (this.callDepth >= this.maxCallDepth) {
       throw new VMRuntimeError(`StackOverflowError: recursion depth exceeded ${this.maxCallDepth}.`, line, 'timeout');
     }
@@ -910,7 +932,9 @@ export class Evaluator {
       scope,
     );
     const prevThis = this.currentThis;
+    const prevClass = this.currentClass;
     this.currentThis = thisObj;
+    this.currentClass = ownerClass ?? (thisObj ? this.classes.get(thisObj.className) ?? null : null);
     try {
       for (const s of method.body) {
         this.execStmt(s, scope);
@@ -923,6 +947,7 @@ export class Evaluator {
       throw sig;
     } finally {
       this.currentThis = prevThis;
+      this.currentClass = prevClass;
       this.callDepth--;
     }
   }
@@ -965,6 +990,24 @@ export class Evaluator {
               newValue: next,
             });
             return val;
+          },
+        };
+      }
+      const staticSlot = this.currentClass?.staticFields.get(target.name);
+      if (staticSlot) {
+        return {
+          current: staticSlot.value,
+          write: (val, writeLine) => {
+            const prev = formatJavaValue(staticSlot.value);
+            const coerced = this.coerceType(staticSlot.type, val, writeLine);
+            staticSlot.value = coerced;
+            const next = formatJavaValue(coerced);
+            this.pushFrame(writeLine, 'assign', `${target.name} = ${next}`, scope, {
+              changedVar: target.name,
+              prevValue: prev,
+              newValue: next,
+            });
+            return coerced;
           },
         };
       }

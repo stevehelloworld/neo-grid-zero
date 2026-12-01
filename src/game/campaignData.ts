@@ -196,7 +196,7 @@ export const CAMPAIGN_CHAPTERS: ChapterMeta[] = [
     },
     bossName: { en: 'LEAKED CHASSIS', zh: '外洩裝甲' },
     mapPos: { x: 66, y: 26 },
-    playable: false,
+    playable: true,
   },
   {
     id: 9,
@@ -217,7 +217,7 @@ export const CAMPAIGN_CHAPTERS: ChapterMeta[] = [
     },
     bossName: { en: 'MIRROR SPECTER', zh: '鏡像幽靈' },
     mapPos: { x: 76, y: 29 },
-    playable: false,
+    playable: true,
   },
   {
     id: 10,

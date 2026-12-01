@@ -32,6 +32,7 @@ export interface Ch07MissionProps {
   onUnlockChip: (chipId: string) => void;
   onCutIn: (c: Omit<CutInData, 'id'>) => void;
   onBackToMap: () => void;
+  onOpenChapter?: (chapterId: number) => void;
   skipBriefings?: boolean;
   onToggleSkipBriefings?: (next: boolean) => void;
   guideRequestSeq?: number;
@@ -50,6 +51,7 @@ export const Ch07Mission: React.FC<Ch07MissionProps> = ({
   onUnlockChip,
   onCutIn,
   onBackToMap,
+  onOpenChapter,
   skipBriefings = false,
   onToggleSkipBriefings,
   guideRequestSeq = 0,
@@ -142,11 +144,13 @@ export const Ch07Mission: React.FC<Ch07MissionProps> = ({
     setAutoPlaySeq((s) => s + 1);
     if (tr.passed) {
       sound.shieldBreak();
+      fireCue('shield', `SWEEP(${chaosRowsTrigger.rows}) ✓`);
       setChaosNote(`GM Chaos sweep(${chaosRowsTrigger.rows}) PASSED`);
       setFeedbackBar(null);
       onCutIn({ tag: 'GM CHAOS', title: `SWEEP(${chaosRowsTrigger.rows}) VERIFIED!`, tone: 'lime' });
     } else {
       sound.hitError();
+      fireCue('overload', 'PATTERN FAIL!');
       setChaosNote(`GM Chaos sweep(${chaosRowsTrigger.rows}) failed! Check bounds or trailing newline.`);
       setFeedbackBar({ mood: 'danger', text: `sweep(${chaosRowsTrigger.rows}) pattern mismatch.` });
       onCutIn({ tag: 'GM CHAOS', title: 'PATTERN MISMATCH!', tone: 'danger' });
@@ -427,7 +431,9 @@ export const Ch07Mission: React.FC<Ch07MissionProps> = ({
 
           <label className="control-tile">
             <div className="deck-row-between">
-              <span className="mono" style={{ fontSize: 12, color: 'var(--cyan)' }}>Matrix Rows (n)</span>
+              <span className="mono" style={{ fontSize: 12, color: 'var(--cyan)' }}>
+                {lang === 'zh-Hant' ? '矩陣列數 (n)' : 'Matrix Rows (n)'}
+              </span>
               <strong className="mono">{rows}</strong>
             </div>
             <input
@@ -445,7 +451,7 @@ export const Ch07Mission: React.FC<Ch07MissionProps> = ({
 
           <button type="button" className="tac-btn primary deck-primary-cta" onClick={handleSweepRecon}>
             <Radar size={15} />
-            <span>SWEEP RADAR</span>
+            <span>{lang === 'zh-Hant' ? '啟動雷達掃描' : 'SWEEP RADAR'}</span>
           </button>
 
           {progress.reconDone && (
@@ -471,6 +477,7 @@ export const Ch07Mission: React.FC<Ch07MissionProps> = ({
           solvedLocks={solvedLocks}
           lang={lang}
           onMistake={() => {
+            fireCue('overload', 'WRONG LOCK!');
             onUpdateProgress((p) => ({ ...p, breachMistakes: p.breachMistakes + 1 }));
             setFeedbackBar({
               mood: 'danger',
@@ -598,9 +605,14 @@ export const Ch07Mission: React.FC<Ch07MissionProps> = ({
           </p>
 
           <div className="deck-actions">
-            <button type="button" className="tac-btn primary deck-primary-cta" onClick={() => { sound.click(); onBackToMap(); }}>
+            {onOpenChapter && (
+              <button type="button" className="tac-btn primary deck-primary-cta" onClick={() => { sound.click(); onOpenChapter(8); }}>
+                <span>{lang === 'zh-Hant' ? '前往第 8 章：金庫機甲工廠' : 'NEXT: CH.08 VAULT FOUNDRY'}</span>
+                <ArrowRight size={15} />
+              </button>
+            )}
+            <button type="button" className="tac-btn ghost" onClick={() => { sound.click(); onBackToMap(); }}>
               <span>{lang === 'zh-Hant' ? '返回 Aether-9 地圖' : 'RETURN TO MAP'}</span>
-              <ArrowRight size={15} />
             </button>
           </div>
         </div>

@@ -315,4 +315,41 @@ describe('AP CSA Stepper VM', () => {
     expect(runMethodCall(sweepCode, 'sweep', [1]).returnValue?.value).toBe('#');
     expect(runMethodCall(sweepCode, 'sweep', [0]).returnValue?.value).toBe('');
   });
+
+  it('supports OOP classes, constructors, this, static members, and reference aliasing', () => {
+    const oopCode = `
+      class Squad {
+          private String name;
+          private int power;
+          static int count = 0;
+
+          Squad(String name, int power) {
+              this.name = name;
+              this.power = power;
+              count++;
+          }
+
+          int getPower() {
+              return power;
+          }
+
+          void boost(int pts) {
+              power += pts;
+          }
+
+          static int getCount() {
+              return count;
+          }
+      }
+
+      Squad a = new Squad("Alpha", 50);
+      Squad b = a;
+      b.boost(20);
+      Squad c = new Squad("Beta", 40);
+      System.out.println(a.getPower() + ":" + b.getPower() + ":" + c.getPower() + ":" + Squad.getCount());
+    `;
+    const res = runStatements(oopCode);
+    expect(res.ok).toBe(true);
+    expect(res.stdout.trim()).toBe('70:70:40:2');
+  });
 });

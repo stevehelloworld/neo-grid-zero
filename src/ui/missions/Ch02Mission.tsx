@@ -149,6 +149,7 @@ export const Ch02Mission: React.FC<Ch02MissionProps> = ({
     setPulseKey((k) => k + 1);
     if (res.passed) {
       sound.shieldBreak();
+      fireCue('shield', 'CHAOS CLEAR!');
       setChaosNote(
         `GM Chaos (${chaosWaveTrigger.wave.subtotalCents}¢ / ${chaosWaveTrigger.wave.crewSize} crew) PASSED`,
       );
@@ -156,6 +157,7 @@ export const Ch02Mission: React.FC<Ch02MissionProps> = ({
       onCutIn({ tag: 'GM CHAOS', title: 'CHAOS ORDER CLEARED!', tone: 'lime' });
     } else {
       sound.hitError();
+      fireCue('overload', 'CHAOS FAIL!');
       setChaosNote('GM Chaos failed. Inspect the wave check below.');
       setFeedbackBar({ mood: 'danger', text: 'GM Chaos order mismatched!' });
       onCutIn({ tag: 'GM CHAOS', title: 'LEDGER MISMATCH!', tone: 'danger' });
@@ -498,7 +500,9 @@ export const Ch02Mission: React.FC<Ch02MissionProps> = ({
               <div className="control-tile">
                 <div className="deck-row-between">
                   <div>
-                    <div className="mono" style={{ fontSize: 11, color: 'var(--cyan)' }}>CRATES</div>
+                    <div className="mono" style={{ fontSize: 11, color: 'var(--cyan)' }}>
+                      {lang === 'zh-Hant' ? '箱數 CRATES' : 'CRATES'}
+                    </div>
                     <strong className="mono" style={{ fontSize: 20 }}>{units}</strong>
                   </div>
                   <div className="stepper-btns">
@@ -511,7 +515,9 @@ export const Ch02Mission: React.FC<Ch02MissionProps> = ({
               <div className="control-tile">
                 <div className="deck-row-between">
                   <div>
-                    <div className="mono" style={{ fontSize: 11, color: 'var(--amber)' }}>SQUADS</div>
+                    <div className="mono" style={{ fontSize: 11, color: 'var(--amber)' }}>
+                      {lang === 'zh-Hant' ? '小隊 SQUADS' : 'SQUADS'}
+                    </div>
                     <strong className="mono" style={{ fontSize: 20 }}>{squads}</strong>
                   </div>
                   <div className="stepper-btns">
@@ -578,6 +584,7 @@ export const Ch02Mission: React.FC<Ch02MissionProps> = ({
           solvedLocks={solvedLocks}
           lang={lang}
           onMistake={() => {
+            fireCue('overload', 'WRONG LOCK!');
             onUpdateProgress((p) => ({ ...p, breachMistakes: p.breachMistakes + 1 }));
             setFeedbackBar({
               mood: 'danger',
@@ -628,10 +635,12 @@ export const Ch02Mission: React.FC<Ch02MissionProps> = ({
                 setTraceFrames([]);
                 setChaosNote(null);
                 setFeedbackBar(null);
+                setBossHp(splitterCleared ? 0 : 100);
+                setComboCount(0);
               }}
             >
               {splitterCleared && <Check size={12} strokeWidth={2.5} />}
-              <span>01 Cargo Splitter</span>
+              <span>{lang === 'zh-Hant' ? '01 代幣平分' : '01 Cargo Splitter'}</span>
             </button>
             <button
               type="button"
@@ -646,14 +655,17 @@ export const Ch02Mission: React.FC<Ch02MissionProps> = ({
                 setTraceFrames([]);
                 setChaosNote(null);
                 setFeedbackBar(null);
+                setBossHp(titanCleared ? 0 : 100);
+                setComboCount(0);
               }}
             >
               {titanCleared && <Check size={12} strokeWidth={2.5} />}
-              <span>02 Truncation Titan</span>
+              <span>{lang === 'zh-Hant' ? '02 泰坦帳務' : '02 Truncation Titan'}</span>
             </button>
           </div>
 
           <BattleGoalCard
+            key={encounter}
             lang={lang}
             title={
               encounter === 'splitter'

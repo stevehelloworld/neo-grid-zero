@@ -10,6 +10,8 @@ import { CH04_TUTOR_PROMPTS } from '../game/chapters/ch04Sentinel';
 import { CH05_TUTOR_PROMPTS } from '../game/chapters/ch05Surge';
 import { CH06_TUTOR_PROMPTS } from '../game/chapters/ch06Scanner';
 import { CH07_TUTOR_PROMPTS } from '../game/chapters/ch07Radar';
+import { CH08_TUTOR_PROMPTS } from '../game/chapters/ch08Vault';
+import { CH09_TUTOR_PROMPTS } from '../game/chapters/ch09Squadron';
 import { CampaignState } from '../game/store';
 import { DroneSpec, PhaseId } from '../game/types';
 
@@ -28,6 +30,8 @@ export interface GmConsoleProps {
   onInjectSurgeCharge: (spec: { start: number; gain: number; target: number }) => void;
   onInjectScannerStream: (stream: string) => void;
   onInjectRadarRows: (rows: number) => void;
+  onInjectVaultCase: (spec: { id: string; startEnergy: number; drainAmount: number }) => void;
+  onInjectSquadronPair: (pair: { aName: string; aPower: number; bName: string; bPower: number }) => void;
   onImportState: (next: CampaignState) => void;
   onResetAll: () => void;
 }
@@ -40,6 +44,8 @@ const PROMPTS_BY_CHAPTER: Record<number, Record<string, BiText[]>> = {
   5: CH05_TUTOR_PROMPTS,
   6: CH06_TUTOR_PROMPTS,
   7: CH07_TUTOR_PROMPTS,
+  8: CH08_TUTOR_PROMPTS,
+  9: CH09_TUTOR_PROMPTS,
 };
 
 export const GmConsole: React.FC<GmConsoleProps> = ({
@@ -57,6 +63,8 @@ export const GmConsole: React.FC<GmConsoleProps> = ({
   onInjectSurgeCharge,
   onInjectScannerStream,
   onInjectRadarRows,
+  onInjectVaultCase,
+  onInjectSquadronPair,
   onImportState,
   onResetAll,
 }) => {
@@ -90,6 +98,17 @@ export const GmConsole: React.FC<GmConsoleProps> = ({
 
   // Ch.07 Chaos
   const [cRows, setCRows] = useState(6);
+
+  // Ch.08 Chaos
+  const [vId, setVId] = useState('V9');
+  const [vStart, setVStart] = useState(80);
+  const [vDrain, setVDrain] = useState(35);
+
+  // Ch.09 Chaos
+  const [sqAName, setSqAName] = useState('Titan');
+  const [sqAPow, setSqAPow] = useState(110);
+  const [sqBName, setSqBName] = useState('Nova');
+  const [sqBPow, setSqBPow] = useState(110);
 
   if (!open) return null;
 
@@ -158,10 +177,10 @@ export const GmConsole: React.FC<GmConsoleProps> = ({
           </button>
         </div>
 
-        {/* Direct Jump Matrix for Ch.01-07 */}
+        {/* Direct Jump Matrix for Ch.01-09 */}
         <section className="panel-frame chamfer-sm" style={{ padding: 12 }}>
           <div className="mono" style={{ fontSize: 11, color: 'var(--cyan)', fontWeight: 700, marginBottom: 8 }}>
-            {lang === 'zh-Hant' ? '快速跳關（Ch.01–Ch.07 不鎖進度）' : 'DIRECT SECTOR JUMP (CH.01–CH.07)'}
+            {lang === 'zh-Hant' ? '快速跳關（Ch.01–Ch.09 不鎖進度）' : 'DIRECT SECTOR JUMP (CH.01–CH.09)'}
           </div>
           {playableChapters.map((ch) => (
             <div key={ch.id} style={{ marginBottom: 8 }}>
@@ -294,6 +313,41 @@ export const GmConsole: React.FC<GmConsoleProps> = ({
           </section>
         )}
 
+        {activeChapterId === 8 && (
+          <section className="panel-frame chamfer-sm" style={{ padding: 12, borderColor: 'rgba(255, 149, 0, 0.45)' }}>
+            <div className="mono" style={{ fontSize: 11, color: 'var(--amber)', fontWeight: 700, marginBottom: 8 }}>
+              <Flame size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+              GM CHAOS VAULT (CH.08 FOUNDRY)
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, fontSize: 12 }}>
+              <label><span className="mono" style={{ fontSize: 10 }}>id</span><input type="text" value={vId} onChange={(e) => setVId(e.target.value)} style={{ width: '100%', padding: 6, background: '#050a11', border: '1px solid var(--border-subtle)' }} /></label>
+              <label><span className="mono" style={{ fontSize: 10 }}>start</span><input type="number" value={vStart} onChange={(e) => setVStart(Number(e.target.value))} style={{ width: '100%', padding: 6, background: '#050a11', border: '1px solid var(--border-subtle)' }} /></label>
+              <label><span className="mono" style={{ fontSize: 10 }}>drain</span><input type="number" value={vDrain} onChange={(e) => setVDrain(Number(e.target.value))} style={{ width: '100%', padding: 6, background: '#050a11', border: '1px solid var(--border-subtle)' }} /></label>
+            </div>
+            <button type="button" className="tac-btn amber chamfer-sm" style={{ width: '100%', marginTop: 10, fontSize: 12 }} onClick={() => { sound.deploy(); onInjectVaultCase({ id: vId || 'V9', startEnergy: vStart, drainAmount: vDrain }); onClose(); }}>
+              STRESS TEST VAULT
+            </button>
+          </section>
+        )}
+
+        {activeChapterId === 9 && (
+          <section className="panel-frame chamfer-sm" style={{ padding: 12, borderColor: 'rgba(255, 149, 0, 0.45)' }}>
+            <div className="mono" style={{ fontSize: 11, color: 'var(--amber)', fontWeight: 700, marginBottom: 8 }}>
+              <Flame size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+              GM CHAOS SQUAD (CH.09 LINK)
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, fontSize: 12 }}>
+              <label><span className="mono" style={{ fontSize: 10 }}>A name</span><input type="text" value={sqAName} onChange={(e) => setSqAName(e.target.value)} style={{ width: '100%', padding: 6, background: '#050a11', border: '1px solid var(--border-subtle)' }} /></label>
+              <label><span className="mono" style={{ fontSize: 10 }}>A power</span><input type="number" value={sqAPow} onChange={(e) => setSqAPow(Number(e.target.value))} style={{ width: '100%', padding: 6, background: '#050a11', border: '1px solid var(--border-subtle)' }} /></label>
+              <label><span className="mono" style={{ fontSize: 10 }}>B name</span><input type="text" value={sqBName} onChange={(e) => setSqBName(e.target.value)} style={{ width: '100%', padding: 6, background: '#050a11', border: '1px solid var(--border-subtle)' }} /></label>
+              <label><span className="mono" style={{ fontSize: 10 }}>B power</span><input type="number" value={sqBPow} onChange={(e) => setSqBPow(Number(e.target.value))} style={{ width: '100%', padding: 6, background: '#050a11', border: '1px solid var(--border-subtle)' }} /></label>
+            </div>
+            <button type="button" className="tac-btn amber chamfer-sm" style={{ width: '100%', marginTop: 10, fontSize: 12 }} onClick={() => { sound.deploy(); onInjectSquadronPair({ aName: sqAName || 'A', aPower: sqAPow, bName: sqBName || 'B', bPower: sqBPow }); onClose(); }}>
+              DISPATCH SQUAD DUEL
+            </button>
+          </section>
+        )}
+
         {/* Tutor Oral Discussion Prompts */}
         <section className="panel-frame chamfer-sm" style={{ padding: 12 }}>
           <div className="mono" style={{ fontSize: 11, color: 'var(--cyan)', fontWeight: 700, marginBottom: 8 }}>
@@ -306,8 +360,8 @@ export const GmConsole: React.FC<GmConsoleProps> = ({
           ) : (
             <p style={{ fontSize: 12.5, color: 'var(--ink-muted)' }}>
               {lang === 'zh-Hant'
-                ? '進入 Ch.01–Ch.07 任一任務後，這裡會顯示該階段的教學提問卡。'
-                : 'Enter any Ch.01–Ch.07 mission to view phase-specific oral questioning prompts.'}
+                ? '進入 Ch.01–Ch.09 任一任務後，這裡會顯示該階段的教學提問卡。'
+                : 'Enter any Ch.01–Ch.09 mission to view phase-specific oral questioning prompts.'}
             </p>
           )}
         </section>

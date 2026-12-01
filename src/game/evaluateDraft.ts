@@ -22,6 +22,8 @@ import { CH04_STARTER_CODE, evaluateSentinelBattle } from './chapters/ch04Sentin
 import { CH05_STARTER_CODE, evaluateSurgeBattle } from './chapters/ch05Surge';
 import { CH06_STARTER_CODE, evaluateScannerBattle } from './chapters/ch06Scanner';
 import { CH07_STARTER_CODE, evaluateRadarBattle } from './chapters/ch07Radar';
+import { CH08_STARTER_CODE, evaluateVaultBattle } from './chapters/ch08Vault';
+import { CH09_STARTER_CODE, evaluateSquadronBattle } from './chapters/ch09Squadron';
 
 export interface EncounterMeta {
   key: string;
@@ -61,6 +63,8 @@ const CHAPTER_ENCOUNTERS: Record<number, EncounterMeta[]> = {
   5: [{ key: 'surge', label: { en: 'Capacitor Charge', zh: '電容充能回合' }, starterCode: CH05_STARTER_CODE }],
   6: [{ key: 'scanner', label: { en: 'Longest Streak', zh: '最長連續掃描' }, starterCode: CH06_STARTER_CODE }],
   7: [{ key: 'radar', label: { en: 'Triangle Sweep', zh: '三角雷達掃描' }, starterCode: CH07_STARTER_CODE }],
+  8: [{ key: 'vault', label: { en: 'VaultUnit Class', zh: '金庫封裝類別' }, starterCode: CH08_STARTER_CODE }],
+  9: [{ key: 'squadron', label: { en: 'Squadron Query', zh: '雙機戰力比較' }, starterCode: CH09_STARTER_CODE }],
 };
 
 export function getChapterEncounters(chapterId: number): EncounterMeta[] {
@@ -193,21 +197,61 @@ export function runSpotlightDraft(
     };
   }
 
-  const res = evaluateRadarBattle(code);
+  if (chapterId === 7) {
+    const res = evaluateRadarBattle(code);
+    const primary = res.failedTrial?.run ?? res.trials[res.trials.length - 1].run;
+    return {
+      passed: res.passed,
+      wavesCleared: res.wavesCleared,
+      totalWaves: res.totalWaves,
+      summary: {
+        en: `${res.wavesCleared}/${res.totalWaves} waves · ${res.trials.filter((t) => t.passed).length}/${res.trials.length} grids`,
+        zh: `通過 ${res.wavesCleared}/${res.totalWaves} 波 · ${res.trials.filter((t) => t.passed).length}/${res.trials.length} 組網格`,
+      },
+      primaryRun: primary,
+      trials: res.trials.map((tr) => ({
+        label: `sweep(${tr.spec.rows})`,
+        passed: tr.passed,
+        detail: tr.passed ? 'Exact match' : 'Mismatch',
+      })),
+    };
+  }
+
+  if (chapterId === 8) {
+    const res = evaluateVaultBattle(code);
+    const primary = res.failedTrial?.run ?? res.trials[res.trials.length - 1].run;
+    return {
+      passed: res.passed,
+      wavesCleared: res.wavesCleared,
+      totalWaves: res.totalWaves,
+      summary: {
+        en: `${res.wavesCleared}/${res.totalWaves} units verified`,
+        zh: `通過 ${res.wavesCleared}/${res.totalWaves} 組金庫驗證`,
+      },
+      primaryRun: primary,
+      trials: res.trials.map((tr) => ({
+        label: tr.label,
+        passed: tr.passed,
+        detail: `${tr.actual} vs ${tr.expected}`,
+      })),
+    };
+  }
+
+  const res = evaluateSquadronBattle(code);
   const primary = res.failedTrial?.run ?? res.trials[res.trials.length - 1].run;
   return {
     passed: res.passed,
     wavesCleared: res.wavesCleared,
     totalWaves: res.totalWaves,
     summary: {
-      en: `${res.wavesCleared}/${res.totalWaves} waves · ${res.trials.filter((t) => t.passed).length}/${res.trials.length} grids`,
-      zh: `通過 ${res.wavesCleared}/${res.totalWaves} 波 · ${res.trials.filter((t) => t.passed).length}/${res.trials.length} 組網格`,
+      en: `${res.wavesCleared}/${res.totalWaves} waves · ${res.trials.filter((t) => t.passed).length}/${res.trials.length} duels`,
+      zh: `通過 ${res.wavesCleared}/${res.totalWaves} 波 · ${res.trials.filter((t) => t.passed).length}/${res.trials.length} 場比對`,
     },
     primaryRun: primary,
     trials: res.trials.map((tr) => ({
-      label: `sweep(${tr.spec.rows})`,
+      label: `${tr.spec.aName}(${tr.spec.aPower}) vs ${tr.spec.bName}(${tr.spec.bPower})`,
       passed: tr.passed,
-      detail: tr.passed ? 'Exact match' : 'Mismatch',
+      detail: `${tr.actual} vs ${tr.spec.expected}`,
     })),
   };
 }

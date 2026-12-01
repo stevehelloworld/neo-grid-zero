@@ -168,6 +168,7 @@ export const Ch01Mission: React.FC<Ch01MissionProps> = ({
     setPulseKey((k) => k + 1);
     if (res.passed) {
       sound.shieldBreak();
+      fireCue('shield', 'CHAOS CLEAR!');
       setChaosNote(
         lang === 'zh-Hant'
           ? `GM 干擾波通過 (${chaosWaveTrigger.wave.initEnergy}/${chaosWaveTrigger.wave.initUsed} → ${chaosWaveTrigger.wave.updEnergy}/${chaosWaveTrigger.wave.updUsed})`
@@ -554,7 +555,7 @@ export const Ch01Mission: React.FC<Ch01MissionProps> = ({
                 <label className="control-tile">
                   <div className="deck-row-between">
                     <span className="mono" style={{ fontSize: 12, color: 'var(--amber)' }}>
-                      Usage (target 45) {used === 45 ? '✓' : ''}
+                      {lang === 'zh-Hant' ? '耗電 used → 45' : 'Usage used → 45'} {used === 45 ? '✓' : ''}
                     </span>
                     <strong className="mono">{used}</strong>
                   </div>
@@ -656,6 +657,7 @@ export const Ch01Mission: React.FC<Ch01MissionProps> = ({
           solvedLocks={solvedLocks}
           lang={lang}
           onMistake={() => {
+            fireCue('overload', 'WRONG LOCK!');
             onUpdateProgress((p) => ({ ...p, breachMistakes: p.breachMistakes + 1 }));
             setFeedbackBar({
               mood: 'danger',
@@ -708,10 +710,12 @@ export const Ch01Mission: React.FC<Ch01MissionProps> = ({
                 setTraceFrames([]);
                 setChaosNote(null);
                 setFeedbackBar(null);
+                setBossHp(swapCleared ? 0 : 100);
+                setComboCount(0);
               }}
             >
               {swapCleared && <Check size={12} strokeWidth={2.5} />}
-              <span>01 Channel Swap</span>
+              <span>{lang === 'zh-Hant' ? '01 訊號交換' : '01 Channel Swap'}</span>
             </button>
             <button
               type="button"
@@ -726,14 +730,17 @@ export const Ch01Mission: React.FC<Ch01MissionProps> = ({
                 setTraceFrames([]);
                 setChaosNote(null);
                 setFeedbackBar(null);
+                setBossHp(reactorCleared ? 0 : 100);
+                setComboCount(0);
               }}
             >
               {reactorCleared && <Check size={12} strokeWidth={2.5} />}
-              <span>02 Overload Core</span>
+              <span>{lang === 'zh-Hant' ? '02 過載核心' : '02 Overload Core'}</span>
             </button>
           </div>
 
           <BattleGoalCard
+            key={encounter}
             lang={lang}
             title={
               encounter === 'swap'

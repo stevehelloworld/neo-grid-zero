@@ -112,6 +112,16 @@ const CHAOS_PRESETS: Array<{ label: { en: string; zh: string }; chapterId: numbe
     label: { en: 'Ch.07 Radar Grid (6 rows)', zh: 'Ch.07 雷達陣列 (6 列)' },
     payload: { kind: 'radar', rows: 6 },
   },
+  {
+    chapterId: 8,
+    label: { en: 'Ch.08 VaultUnit (80, drain 35)', zh: 'Ch.08 金庫機甲 (80, 扣 35)' },
+    payload: { kind: 'vault', spec: { id: 'V9', startEnergy: 80, drainAmount: 35 } },
+  },
+  {
+    chapterId: 9,
+    label: { en: 'Ch.09 Squadron Tie (110 vs 110)', zh: 'Ch.09 雙機平手測資 (110 vs 110)' },
+    payload: { kind: 'squadron', pair: { aName: 'Titan', aPower: 110, bName: 'Nova', bPower: 110 } },
+  },
 ];
 
 export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
@@ -349,7 +359,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             <span className="td-stat-label">
               {t({ en: 'Avg Sectors Cleared', zh: '平均通關章節' }, lang)}
             </span>
-            <strong className="td-stat-value">{stats.avgCleared} / 7</strong>
+            <strong className="td-stat-value">{stats.avgCleared} / {playableChapters.length}</strong>
           </div>
         </div>
       </section>
@@ -627,7 +637,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                           );
                         })}
                         <td className="td-num-cell">{totalErrors}</td>
-                        <td className="td-num-cell">{st.campaignState.unlockedChips.length}/7</td>
+                        <td className="td-num-cell">{st.campaignState.unlockedChips.length}/{playableChapters.length}</td>
                         <td>
                           <button
                             type="button"

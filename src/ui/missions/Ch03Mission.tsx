@@ -162,11 +162,13 @@ export const Ch03Mission: React.FC<Ch03MissionProps> = ({
       setPulseKey((k) => k + 1);
       if (res.passed) {
         sound.shieldBreak();
+        fireCue('shield', 'CHAOS CLEAR!');
         setChaosNote(`GM Chaos routeSuffix("${chaosRouteTrigger.route}") → "${tr.actual}" ✓`);
         setFeedbackBar(null);
         onCutIn({ tag: 'GM CHAOS', title: `EXTRACTED "${tr.actual}"`, tone: 'lime' });
       } else {
         sound.hitError();
+        fireCue('overload', 'CHAOS FAIL!');
         setChaosNote(`GM Chaos "${chaosRouteTrigger.route}" FAILED (got "${tr.actual}", need "${tr.expected}")`);
         setFeedbackBar({ mood: 'danger', text: `Expected "${tr.expected}", got "${tr.actual}".` });
         onCutIn({ tag: 'GM CHAOS', title: 'SLICER MISMATCH!', tone: 'danger' });
@@ -703,6 +705,7 @@ export const Ch03Mission: React.FC<Ch03MissionProps> = ({
           solvedLocks={solvedLocks}
           lang={lang}
           onMistake={() => {
+            fireCue('overload', 'WRONG LOCK!');
             onUpdateProgress((p) => ({ ...p, breachMistakes: p.breachMistakes + 1 }));
             setFeedbackBar({
               mood: 'danger',
@@ -753,10 +756,12 @@ export const Ch03Mission: React.FC<Ch03MissionProps> = ({
                 setTraceFrames([]);
                 setChaosNote(null);
                 setFeedbackBar(null);
+                setBossHp(initialsCleared ? 0 : 100);
+                setComboCount(0);
               }}
             >
               {initialsCleared && <Check size={12} strokeWidth={2.5} />}
-              <span>01 Initials Slicer</span>
+              <span>{lang === 'zh-Hant' ? '01 縮寫擷取' : '01 Initials Slicer'}</span>
             </button>
             <button
               type="button"
@@ -771,14 +776,17 @@ export const Ch03Mission: React.FC<Ch03MissionProps> = ({
                 setTraceFrames([]);
                 setChaosNote(null);
                 setFeedbackBar(null);
+                setBossHp(routeCleared ? 0 : 100);
+                setComboCount(0);
               }}
             >
               {routeCleared && <Check size={12} strokeWidth={2.5} />}
-              <span>02 Route Extractor</span>
+              <span>{lang === 'zh-Hant' ? '02 航道後綴' : '02 Route Extractor'}</span>
             </button>
           </div>
 
           <BattleGoalCard
+            key={encounter}
             lang={lang}
             title={
               encounter === 'initials'

@@ -10,7 +10,9 @@ export type ChaosPayload =
   | { kind: 'drone'; drone: DroneSpec }
   | { kind: 'surge'; spec: { start: number; gain: number; target: number } }
   | { kind: 'scanner'; stream: string }
-  | { kind: 'radar'; rows: number };
+  | { kind: 'radar'; rows: number }
+  | { kind: 'vault'; spec: { id: string; startEnergy: number; drainAmount: number } }
+  | { kind: 'squadron'; pair: { aName: string; aPower: number; bName: string; bPower: number } };
 
 export interface StudentSnapshot {
   studentId: string;
@@ -180,13 +182,15 @@ export function exportRosterCsv(students: StudentSnapshot[]): string {
     'Ch05',
     'Ch06',
     'Ch07',
+    'Ch08',
+    'Ch09',
   ];
   const escape = (val: string | number | null) => {
     const s = val == null ? '' : String(val);
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const rows = students.map((st) => {
-    const summaries = [1, 2, 3, 4, 5, 6, 7].map((id) => summarizeStudentChapter(st, id));
+    const summaries = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((id) => summarizeStudentChapter(st, id));
     const clearedCount = summaries.filter((s) => s.cleared).length;
     const totalMistakes = summaries.reduce((acc, s) => acc + s.mistakes, 0);
     const chCells = summaries.map((sum) => {
