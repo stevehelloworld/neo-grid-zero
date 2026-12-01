@@ -83,10 +83,13 @@ export const CH07_LOCKS: BreachLock[] = [
 ];
 
 export const CH07_STARTER_CODE = `static String sweep(int rows) {
-    // Return rows lines: line r (from 1..rows) has r "#" characters.
-    // Join lines with "\\n" and omit any trailing newline.
-    // sweep(0) should return ""
-    return "";
+    // Example: sweep(3) -> "#\\n##\\n###"  (no trailing newline!)
+    // Example: sweep(0) -> ""
+    String out = "";
+
+    // TODO: outer loop r = 1..rows, inner loop c = 1..r appending "#"
+
+    return out;
 }`;
 
 export function expectedSweep(rows: number): string {

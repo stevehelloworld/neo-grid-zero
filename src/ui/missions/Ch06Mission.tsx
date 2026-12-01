@@ -16,11 +16,12 @@ import {
 import { MISSION_BRIEFINGS } from '../../game/missionBriefings';
 import { ChapterProgress, computeRank } from '../../game/store';
 import { PhaseId } from '../../game/types';
+import { BattleGoalCard } from '../BattleGoalCard';
 import { BreachPanel } from '../BreachPanel';
 import { CodeTerminal } from '../CodeTerminal';
 import { CutInData } from '../CutInBanner';
 import { MissionPopup } from '../MissionPopup';
-import { MissionStageLayout, ReactiveFeedbackInfo } from '../MissionStageLayout';
+import { CombatCue, MissionStageLayout, ReactiveFeedbackInfo } from '../MissionStageLayout';
 import { ScannerCanvas } from '../stages/ScannerCanvas';
 
 export interface Ch06MissionProps {
@@ -85,7 +86,14 @@ export const Ch06Mission: React.FC<Ch06MissionProps> = ({
   const [stepIdx, setStepIdx] = useState(0);
   const [autoPlaySeq, setAutoPlaySeq] = useState(0);
   const [feedbackBar, setFeedbackBar] = useState<ReactiveFeedbackInfo | null>(null);
+  const [bossHp, setBossHp] = useState(() => (progress.rank ? 0 : 100));
+  const [comboCount, setComboCount] = useState(0);
+  const [combatCue, setCombatCue] = useState<CombatCue | null>(null);
   const timersRef = useRef<number[]>([]);
+
+  const fireCue = (kind: CombatCue['kind'], label: string) => {
+    setCombatCue((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind, label }));
+  };
 
   // Guided Popups
   const [popup, setPopup] = useState<PopupKind>(() =>
@@ -163,8 +171,13 @@ export const Ch06Mission: React.FC<Ch06MissionProps> = ({
     setCursorIdx(nextIdx);
     setCurRun(nextCur);
     setBestRun(nextBest);
-    if (ch === 'O') sound.beam();
-    else sound.hitError();
+    if (ch === 'O') {
+      sound.beam();
+      fireCue('hit', `STREAK ${nextCur}!`);
+    } else {
+      sound.hitError();
+      fireCue('overload', 'X RESET cur = 0!');
+    }
   };
 
   const handleVerifyRecon = () => {
@@ -196,27 +209,40 @@ export const Ch06Mission: React.FC<Ch06MissionProps> = ({
     timersRef.current.forEach((id) => window.clearTimeout(id));
     timersRef.current = [];
     sound.deploy();
+    setBossHp(100);
+    setComboCount(0);
 
     const res = evaluateScannerBattle(code);
     setBattleResult(res);
 
+    const totalTrials = Math.max(1, res.trials.length);
     res.trials.forEach((tr, idx) => {
       const tid = window.setTimeout(() => {
         setInspectedTrial(tr);
         setTraceFrames(tr.run.frames);
         setStepIdx(Math.max(0, tr.run.frames.length - 1));
         if (tr.passed) {
-          sound.beam();
-          if (idx % 3 === 2) sound.shieldBreak();
+          const nextCombo = idx + 1;
+          setComboCount(nextCombo);
+          setBossHp(Math.max(0, Math.round(100 - (nextCombo / totalTrials) * 100)));
+          if (idx % 3 === 2) {
+            sound.shieldBreak();
+            fireCue('shield', `SHIELD ${Math.floor(idx / 3) + 1} BREAK!`);
+          } else {
+            sound.beam();
+            fireCue('hit', `HIT ×${nextCombo}`);
+          }
         } else {
+          setComboCount(0);
           sound.hitError();
+          fireCue('overload', `"${tr.spec.stream}" FAIL!`);
           onCutIn({
             tag: `WAVE ${tr.waveIndex + 1} FAIL`,
             title: `"${tr.spec.stream}" → ${tr.actual ?? 'ERR'} (NEED ${tr.spec.expected})`,
             tone: 'danger',
           });
         }
-      }, idx * 540);
+      }, idx * 440);
       timersRef.current.push(tid);
     });
 
@@ -224,6 +250,8 @@ export const Ch06Mission: React.FC<Ch06MissionProps> = ({
       if (res.passed) {
         const rank = computeRank(progress.breachMistakes, progress.battleMistakes);
         sound.missionClear();
+        setBossHp(0);
+        fireCue('victory', 'PHANTOM KO!');
         onUnlockChip(meta.chipId);
         setFeedbackBar(null);
         onCutIn({ tag: 'SEC-06 RESTORED', title: `NOISE PHANTOM DEFEATED // ${rank}-RANK`, tone: 'lime' });
@@ -243,7 +271,7 @@ export const Ch06Mission: React.FC<Ch06MissionProps> = ({
             : `Stream "${fail?.spec.stream}" returned ${fail?.actual}, expected ${fail?.spec.expected}.`,
         });
       }
-    }, res.trials.length * 540);
+    }, res.trials.length * 440);
     timersRef.current.push(endTid);
   };
 
@@ -387,9 +415,10 @@ export const Ch06Mission: React.FC<Ch06MissionProps> = ({
       }
       bossHud={
         phase === 'battle'
-          ? { name: 'NOISE PHANTOM', shields: 3, broken: brokenShields }
+          ? { name: 'NOISE PHANTOM', shields: 3, broken: brokenShields, hp: bossHp, combo: comboCount }
           : undefined
       }
+      combatCue={combatCue}
       feedbackBar={feedbackBar}
       stepBanner={stepBanner}
       traceFrames={traceFrames}
@@ -398,9 +427,34 @@ export const Ch06Mission: React.FC<Ch06MissionProps> = ({
       autoPlaySeq={autoPlaySeq}
       stdout={stdoutShown}
       lang={lang}
+      defaultTraceCollapsed={phase === 'battle'}
     >
       {phase === 'recon' && (
         <div className="deck-stack">
+          <div className="recon-signal-strip" aria-label="Pulse stream">
+            {RECON_STREAM.split('').map((sym, i) => {
+              const visited = i <= cursorIdx;
+              const isCur = i === cursorIdx;
+              return (
+                <div
+                  key={i}
+                  className={`recon-sig-cell ${visited ? `visited ${sym === 'O' ? 'o' : 'x'}` : ''} ${isCur ? 'cursor' : ''}`}
+                >
+                  {sym}
+                </div>
+              );
+            })}
+          </div>
+          <div className="ch05-meter-row">
+            <div className="ch05-stat-pill">
+              <span>{lang === 'zh-Hant' ? '目前連續 cur' : 'CUR'}</span>
+              <strong className="mono">{curRun}</strong>
+            </div>
+            <div className="ch05-stat-pill">
+              <span>{lang === 'zh-Hant' ? '最高紀錄 best' : 'BEST'}</span>
+              <strong className="mono">{bestRun}</strong>
+            </div>
+          </div>
           {!scanFinished ? (
             <button
               type="button"
@@ -506,6 +560,16 @@ export const Ch06Mission: React.FC<Ch06MissionProps> = ({
 
       {phase === 'battle' && (
         <div className="deck-stack">
+          <BattleGoalCard
+            lang={lang}
+            title={{ en: 'GOAL: COUNT LONGEST CONSECUTIVE "O" STREAK', zh: '過關規則圖解：算出連續最多幾個 O（遇到 X 就歸零）' }}
+            examples={[
+              { call: 'longestRun("OOXOOO")', chain: 'O:1,2 · X:0 · O:1,2,3', answer: '3' },
+              { call: 'longestRun("")', chain: { en: 'empty string', zh: '空字串直接回傳' }, answer: '0' },
+            ]}
+            hintCode={`for (int i = 0; i < readings.length(); i++) {\n    if (readings.substring(i, i + 1).equals("O")) {\n        cur++;\n        if (cur > best) best = cur;\n    } else { cur = 0; }\n}`}
+          />
+
           <CodeTerminal
             value={code}
             starterCode={CH06_STARTER_CODE}
@@ -517,7 +581,7 @@ export const Ch06Mission: React.FC<Ch06MissionProps> = ({
           <div className="deck-actions">
             <button type="button" className="tac-btn primary deck-primary-cta" onClick={handleDeployScanner}>
               <Zap size={15} />
-              <span>{t(UI_COPY.runDeploy, lang)}</span>
+              <span>{lang === 'zh-Hant' ? '發射程式攻擊 BOSS' : 'FIRE CODE AT BOSS'}</span>
             </button>
             {battleComplete && (
               <button type="button" className="tac-btn lime deck-primary-cta" onClick={() => { sound.click(); onPhaseChange('debrief'); }}>

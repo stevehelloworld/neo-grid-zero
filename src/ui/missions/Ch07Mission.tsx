@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Flame, Radar, ShieldAlert, Zap } from 'lucide-react';
 import { sound } from '../../engine/audio/synth';
-import { Lang, t, UI_COPY } from '../../engine/i18n/text';
+import { Lang, t } from '../../engine/i18n/text';
 import { TraceFrame } from '../../engine/vm';
 import { CAMPAIGN_CHAPTERS } from '../../game/campaignData';
 import {
@@ -15,11 +15,12 @@ import {
 import { MISSION_BRIEFINGS } from '../../game/missionBriefings';
 import { ChapterProgress, computeRank } from '../../game/store';
 import { PhaseId } from '../../game/types';
+import { BattleGoalCard } from '../BattleGoalCard';
 import { BreachPanel } from '../BreachPanel';
 import { CodeTerminal } from '../CodeTerminal';
 import { CutInData } from '../CutInBanner';
 import { MissionPopup } from '../MissionPopup';
-import { MissionStageLayout, ReactiveFeedbackInfo } from '../MissionStageLayout';
+import { CombatCue, MissionStageLayout, ReactiveFeedbackInfo } from '../MissionStageLayout';
 import { RadarCanvas } from '../stages/RadarCanvas';
 
 export interface Ch07MissionProps {
@@ -81,7 +82,14 @@ export const Ch07Mission: React.FC<Ch07MissionProps> = ({
   const [stepIdx, setStepIdx] = useState(0);
   const [autoPlaySeq, setAutoPlaySeq] = useState(0);
   const [feedbackBar, setFeedbackBar] = useState<ReactiveFeedbackInfo | null>(null);
+  const [bossHp, setBossHp] = useState(() => (progress.rank ? 0 : 100));
+  const [comboCount, setComboCount] = useState(0);
+  const [combatCue, setCombatCue] = useState<CombatCue | null>(null);
   const sweepTimerRef = useRef<number | null>(null);
+
+  const fireCue = (kind: CombatCue['kind'], label: string) => {
+    setCombatCue((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind, label }));
+  };
 
   // Guided Popups
   const [popup, setPopup] = useState<PopupKind>(() =>
@@ -187,6 +195,8 @@ export const Ch07Mission: React.FC<Ch07MissionProps> = ({
 
     if (!res.passed) {
       sound.hitError();
+      setComboCount(0);
+      fireCue('overload', 'PATTERN MISMATCH!');
       onUpdateProgress((p) => ({ ...p, battleMistakes: p.battleMistakes + 1 }));
       onCutIn({
         tag: `WAVE ${res.wavesCleared + 1} FAIL`,
@@ -206,6 +216,9 @@ export const Ch07Mission: React.FC<Ch07MissionProps> = ({
 
     const rank = computeRank(progress.breachMistakes, progress.battleMistakes);
     sound.missionClear();
+    setBossHp(0);
+    setComboCount(res.trials.length);
+    fireCue('victory', 'HYDRA KO!');
     onUnlockChip(meta.chipId);
     setFeedbackBar(null);
     onCutIn({ tag: 'ACT II COMPLETE', title: `QUADRATIC HYDRA DEFEATED // ${rank}-RANK`, tone: 'lime' });
@@ -353,9 +366,10 @@ export const Ch07Mission: React.FC<Ch07MissionProps> = ({
       }
       bossHud={
         phase === 'battle'
-          ? { name: 'QUADRATIC HYDRA', shields: 3, broken: brokenShields }
+          ? { name: 'QUADRATIC HYDRA', shields: 3, broken: brokenShields, hp: bossHp, combo: comboCount }
           : undefined
       }
+      combatCue={combatCue}
       feedbackBar={feedbackBar}
       stepBanner={stepBanner}
       traceFrames={traceFrames}
@@ -364,9 +378,28 @@ export const Ch07Mission: React.FC<Ch07MissionProps> = ({
       autoPlaySeq={autoPlaySeq}
       stdout={stdoutShown}
       lang={lang}
+      defaultTraceCollapsed={phase === 'battle'}
     >
       {phase === 'recon' && (
         <div className="deck-stack">
+          <div className="recon-code-preview mono">
+            <div className="ch05-code-row">
+              <span className="ch05-ln">1</span>
+              <code>for (int r = 1; r &lt;= {rows}; r++) &#123;</code>
+            </div>
+            <div className="ch05-code-row">
+              <span className="ch05-ln">2</span>
+              <code style={{ color: '#67e8f9' }}>
+                &nbsp;&nbsp;for (int c = 1; c &lt;= {shape === 'triangle' ? 'r' : rows}; c++) print(&quot;#&quot;);
+              </code>
+            </div>
+            <div className="ch05-code-row">
+              <span className="ch05-ln">3</span>
+              <code style={{ color: '#a7f3d0' }}>
+                // {lang === 'zh-Hant' ? '總格數' : 'total'} = {shape === 'triangle' ? (rows * (rows + 1)) / 2 : rows * rows}
+              </code>
+            </div>
+          </div>
           <div className="encounter-tabs">
             <button
               type="button"
@@ -474,6 +507,16 @@ export const Ch07Mission: React.FC<Ch07MissionProps> = ({
 
       {phase === 'battle' && (
         <div className="deck-stack">
+          <BattleGoalCard
+            lang={lang}
+            title={{ en: 'GOAL: BUILD TRIANGLE OF "#" LINES WITHOUT TRAILING \\n', zh: '過關規則圖解：印出第 r 列有 r 個 # 的三角形（末行勿加換行）' }}
+            examples={[
+              { call: 'sweep(3)', chain: '"#\\n##\\n###"', answer: '3 lines' },
+              { call: 'sweep(0)', chain: { en: '0 rows', zh: '0 列回傳空字串' }, answer: '""' },
+            ]}
+            hintCode={`for (int r = 1; r <= rows; r++) {\n    for (int c = 1; c <= r; c++) out += "#";\n    if (r < rows) out += "\\n";\n}`}
+          />
+
           <CodeTerminal
             value={code}
             starterCode={CH07_STARTER_CODE}
@@ -485,7 +528,7 @@ export const Ch07Mission: React.FC<Ch07MissionProps> = ({
           <div className="deck-actions">
             <button type="button" className="tac-btn primary deck-primary-cta" onClick={handleDeployRadar}>
               <Zap size={15} />
-              <span>{t(UI_COPY.runDeploy, lang)}</span>
+              <span>{lang === 'zh-Hant' ? '發射程式攻擊 BOSS' : 'FIRE CODE AT BOSS'}</span>
             </button>
             {battleComplete && (
               <button type="button" className="tac-btn lime deck-primary-cta" onClick={() => { sound.click(); onPhaseChange('debrief'); }}>

@@ -15,11 +15,12 @@ import {
 import { MISSION_BRIEFINGS } from '../../game/missionBriefings';
 import { ChapterProgress, computeRank } from '../../game/store';
 import { Ch01EncounterResult, PhaseId } from '../../game/types';
+import { BattleGoalCard } from '../BattleGoalCard';
 import { BreachPanel } from '../BreachPanel';
 import { CodeTerminal } from '../CodeTerminal';
 import { CutInData } from '../CutInBanner';
 import { MissionPopup } from '../MissionPopup';
-import { MissionStageLayout, ReactiveFeedbackInfo } from '../MissionStageLayout';
+import { CombatCue, MissionStageLayout, ReactiveFeedbackInfo } from '../MissionStageLayout';
 import { ReactorCanvas } from '../stages/ReactorCanvas';
 
 export interface Ch01MissionProps {
@@ -90,6 +91,14 @@ export const Ch01Mission: React.FC<Ch01MissionProps> = ({
   const [stepIdx, setStepIdx] = useState(0);
   const [autoPlaySeq, setAutoPlaySeq] = useState(0);
   const [feedbackBar, setFeedbackBar] = useState<ReactiveFeedbackInfo | null>(null);
+  const [bossHp, setBossHp] = useState(() => (progress.rank ? 0 : 100));
+  const [comboCount, setComboCount] = useState(0);
+  const [combatCue, setCombatCue] = useState<CombatCue | null>(null);
+
+  const fireCue = (kind: CombatCue['kind'], label: string) => {
+    setPulseKey((k) => k + 1);
+    setCombatCue((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind, label }));
+  };
 
   // Guided Popups
   const [popup, setPopup] = useState<PopupKind>(() =>
@@ -232,6 +241,8 @@ export const Ch01Mission: React.FC<Ch01MissionProps> = ({
 
     if (!res.passed) {
       sound.hitError();
+      setComboCount(0);
+      fireCue('overload', `WAVE ${res.wavesCleared + 1} FAIL!`);
       onUpdateProgress((p) => ({ ...p, battleMistakes: p.battleMistakes + 1 }));
       onCutIn({
         tag: `WAVE ${res.wavesCleared + 1} FAIL`,
@@ -243,8 +254,8 @@ export const Ch01Mission: React.FC<Ch01MissionProps> = ({
         text: res.primaryRun.error
           ? `Line ${res.primaryRun.error.line}: ${res.primaryRun.error.message}`
           : lang === 'zh-Hant'
-            ? `第 ${res.wavesCleared + 1} 波失敗！拖動下方追蹤器檢查哪一行與預期不符。`
-            : `Wave ${res.wavesCleared + 1} failed! Scrub the trace below to see what diverged.`,
+            ? `第 ${res.wavesCleared + 1} 波失敗！展開下方「執行追蹤」查看變數何時出錯。`
+            : `Wave ${res.wavesCleared + 1} failed! Expand Execution Trace below to inspect variables.`,
       });
       return;
     }
@@ -253,8 +264,11 @@ export const Ch01Mission: React.FC<Ch01MissionProps> = ({
     setFeedbackBar(null);
     const nextEncounterCleared = { ...progress.encounterCleared, [encounter]: true };
     const bothCleared = Boolean(nextEncounterCleared.swap && nextEncounterCleared.reactor);
+    setComboCount((c) => Math.max(res.totalWaves, c + res.totalWaves));
 
     if (bothCleared) {
+      setBossHp(0);
+      fireCue('victory', 'CORE KO!');
       const rank = computeRank(progress.breachMistakes, progress.battleMistakes);
       sound.missionClear();
       onUnlockChip(meta.chipId);
@@ -273,6 +287,8 @@ export const Ch01Mission: React.FC<Ch01MissionProps> = ({
       }));
       setPopup('boss-clear');
     } else {
+      setBossHp(50);
+      fireCue('shield', 'SWAPPED!');
       onUpdateProgress((prev) => ({
         ...prev,
         encounterCleared: nextEncounterCleared,
@@ -480,10 +496,17 @@ export const Ch01Mission: React.FC<Ch01MissionProps> = ({
         />
       }
       bossHud={
-        phase === 'battle' && encounter === 'reactor'
-          ? { name: 'OVERLOAD CORE', shields: 3, broken: brokenShields }
+        phase === 'battle'
+          ? {
+              name: encounter === 'reactor' ? 'OVERLOAD CORE' : 'SWAP PROTOCOL',
+              shields: encounter === 'reactor' ? 3 : 2,
+              broken: encounter === 'reactor' ? brokenShields : swapCleared ? 2 : 0,
+              hp: bossHp,
+              combo: comboCount,
+            }
           : undefined
       }
+      combatCue={combatCue}
       feedbackBar={feedbackBar}
       stepBanner={stepBanner}
       traceFrames={traceFrames}
@@ -492,16 +515,28 @@ export const Ch01Mission: React.FC<Ch01MissionProps> = ({
       autoPlaySeq={autoPlaySeq}
       stdout={stdoutShown}
       lang={lang}
+      defaultTraceCollapsed={phase === 'battle'}
     >
       {phase === 'recon' && (
         <div className="deck-stack">
+          <div className="recon-code-preview mono">
+            <div className="ch05-code-row">
+              <span className="ch05-ln">1</span>
+              <code>
+                int remaining = {energy} - {used};{' '}
+                <span style={{ color: stored !== energy - used ? '#fda4af' : '#a7f3d0' }}>
+                  // {lang === 'zh-Hant' ? '記憶體仍存' : 'memory'} = {stored}
+                </span>
+              </code>
+            </div>
+          </div>
           {!calibrated || adjustingSliders ? (
             <>
               <div className="deck-two-col">
                 <label className="control-tile">
                   <div className="deck-row-between">
                     <span className="mono" style={{ fontSize: 12, color: 'var(--cyan)' }}>
-                      Supply (target 120) {energy === 120 ? '✓' : ''}
+                      {lang === 'zh-Hant' ? '供電 energy → 120' : 'Supply energy → 120'} {energy === 120 ? '✓' : ''}
                     </span>
                     <strong className="mono">{energy}</strong>
                   </div>
@@ -698,6 +733,37 @@ export const Ch01Mission: React.FC<Ch01MissionProps> = ({
             </button>
           </div>
 
+          <BattleGoalCard
+            lang={lang}
+            title={
+              encounter === 'swap'
+                ? { en: 'GOAL: SWAP left AND right VALUES USING int temp', zh: '過關規則圖解：用暫存變數交換 left 與 right' }
+                : { en: 'GOAL: SNAPSHOT remaining BEFORE UPDATING READINGS', zh: '過關規則圖解：先存初始快照再更新供電數值' }
+            }
+            examples={
+              encounter === 'swap'
+                ? [
+                    {
+                      call: 'left=7, right=12',
+                      chain: 'temp = left; left = right; right = temp;',
+                      answer: '12 / 7',
+                    },
+                  ]
+                : [
+                    {
+                      call: '120 - 45 -> 150 - 65',
+                      chain: 'Initial: 75 · Updated: 85 · Online: true',
+                      answer: '3 lines',
+                    },
+                  ]
+            }
+            hintCode={
+              encounter === 'swap'
+                ? `int temp = left;\nleft = right;\nright = temp;`
+                : `int remaining = energy - used;\nint initialRemaining = remaining;\nenergy = 150; used = 65;\nremaining = energy - used;\nboolean online = true;`
+            }
+          />
+
           <CodeTerminal
             value={encounter === 'swap' ? swapCode : reactorCode}
             starterCode={encounter === 'swap' ? CH01_SWAP_STARTER : CH01_REACTOR_STARTER}
@@ -718,7 +784,7 @@ export const Ch01Mission: React.FC<Ch01MissionProps> = ({
               onClick={handleDeployBattle}
             >
               <Zap size={15} />
-              <span>{t(UI_COPY.runDeploy, lang)}</span>
+              <span>{lang === 'zh-Hant' ? '發射程式攻擊 BOSS' : 'FIRE CODE AT BOSS'}</span>
             </button>
 
             {battleComplete && (

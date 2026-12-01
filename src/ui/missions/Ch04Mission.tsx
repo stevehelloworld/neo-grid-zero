@@ -14,11 +14,12 @@ import {
 import { MISSION_BRIEFINGS } from '../../game/missionBriefings';
 import { ChapterProgress, computeRank } from '../../game/store';
 import { DroneFlightResult, DroneSpec, PhaseId, SentinelBattleResult } from '../../game/types';
+import { BattleGoalCard } from '../BattleGoalCard';
 import { BreachPanel } from '../BreachPanel';
 import { CodeTerminal } from '../CodeTerminal';
 import { CutInData } from '../CutInBanner';
 import { MissionPopup } from '../MissionPopup';
-import { MissionStageLayout, ReactiveFeedbackInfo } from '../MissionStageLayout';
+import { CombatCue, MissionStageLayout, ReactiveFeedbackInfo } from '../MissionStageLayout';
 import { ActiveDroneVisual, SentinelCanvas } from '../stages/SentinelCanvas';
 
 export interface Ch04MissionProps {
@@ -84,8 +85,15 @@ export const Ch04Mission: React.FC<Ch04MissionProps> = ({
   const [stepIdx, setStepIdx] = useState(0);
   const [autoPlaySeq, setAutoPlaySeq] = useState(0);
   const [feedbackBar, setFeedbackBar] = useState<ReactiveFeedbackInfo | null>(null);
+  const [bossHp, setBossHp] = useState(() => (progress.rank ? 0 : 100));
+  const [comboCount, setComboCount] = useState(0);
+  const [combatCue, setCombatCue] = useState<CombatCue | null>(null);
   const flightCounter = useRef(1);
   const seqTimersRef = useRef<number[]>([]);
+
+  const fireCue = (kind: CombatCue['kind'], label: string) => {
+    setCombatCue((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind, label }));
+  };
 
   // Guided Popups
   const [popup, setPopup] = useState<PopupKind>(() =>
@@ -269,9 +277,12 @@ export const Ch04Mission: React.FC<Ch04MissionProps> = ({
     seqTimersRef.current = [];
 
     sound.deploy();
+    setBossHp(100);
+    setComboCount(0);
     const res = evaluateSentinelBattle(code);
     setBattleResult(res);
 
+    const totalFlights = Math.max(1, res.flights.length);
     res.flights.forEach((flight, idx) => {
       const tid = window.setTimeout(() => {
         setInspectedFlight(flight);
@@ -283,25 +294,37 @@ export const Ch04Mission: React.FC<Ch04MissionProps> = ({
           !flight.passed,
         );
         if (flight.passed) {
-          sound.beam();
-          if (idx % 3 === 2) sound.shieldBreak();
+          const nextCombo = idx + 1;
+          setComboCount(nextCombo);
+          setBossHp(Math.max(0, Math.round(100 - (nextCombo / totalFlights) * 100)));
+          if (idx % 3 === 2) {
+            sound.shieldBreak();
+            fireCue('shield', `SHIELD ${Math.floor(idx / 3) + 1} BREAK!`);
+          } else {
+            sound.beam();
+            fireCue('hit', `${flight.drone.callsign} CLEAR!`);
+          }
         } else {
+          setComboCount(0);
           sound.hitError();
+          fireCue('overload', `${flight.drone.callsign} CRASH!`);
           onCutIn({
             tag: `WAVE ${flight.waveIndex + 1} CRASH`,
             title: `${flight.drone.callsign} → ${flight.actual} (NEED ${flight.drone.expected})`,
             tone: 'danger',
           });
         }
-      }, idx * 700);
+      }, idx * 520);
       seqTimersRef.current.push(tid);
     });
 
-    const totalDelay = res.flights.length * 700;
+    const totalDelay = res.flights.length * 520;
     const endTid = window.setTimeout(() => {
       if (res.passed) {
         const rank = computeRank(progress.breachMistakes, progress.battleMistakes);
         sound.missionClear();
+        setBossHp(0);
+        fireCue('victory', 'GATEKEEPER KO!');
         onUnlockChip(meta.chipId);
         setFeedbackBar(null);
         onCutIn({
@@ -475,9 +498,10 @@ export const Ch04Mission: React.FC<Ch04MissionProps> = ({
       }
       bossHud={
         phase === 'battle'
-          ? { name: 'SENTINEL GATEKEEPER', shields: 3, broken: brokenShields }
+          ? { name: 'SENTINEL GATEKEEPER', shields: 3, broken: brokenShields, hp: bossHp, combo: comboCount }
           : undefined
       }
+      combatCue={combatCue}
       feedbackBar={feedbackBar}
       stepBanner={stepBanner}
       traceFrames={traceFrames}
@@ -486,16 +510,33 @@ export const Ch04Mission: React.FC<Ch04MissionProps> = ({
       autoPlaySeq={autoPlaySeq}
       stdout={stdoutShown}
       lang={lang}
+      defaultTraceCollapsed={phase === 'battle'}
     >
       {phase === 'recon' && (
         <div className="deck-stack">
           {!autopilotSeen ? (
             <>
-              <p className="deck-copy">
-                {lang === 'zh-Hant'
-                  ? '目前自動駕駛的 if-else 順序錯了！先按下下方按鈕，看王牌 ACE-16 發生了什麼事。'
-                  : 'The old if-else order is broken. Fire the corrupted autopilot first to see what happens to ACE-16.'}
-              </p>
+              <div className="ch05-circuit-card" aria-label="Broken autopilot code">
+                <div className="ch05-circuit-head">
+                  <span className="mono">AUTOPILOT.java</span>
+                  <span className="ch05-status-chip broken">
+                    {lang === 'zh-Hant' ? '✕ 順序顛倒 Bug' : '✕ WRONG ORDER'}
+                  </span>
+                </div>
+                <div className="ch05-code-lines mono">
+                  <div className="ch05-toggle-line broken">
+                    <span className="ch05-ln">1</span>
+                    <code>if (age &gt;= 13) return &quot;PRACTICE&quot;;</code>
+                    <span className="ch05-toggle-pill">
+                      {lang === 'zh-Hant' ? '搶先攔截 ACE-16!' : 'TRAPS ACE-16!'}
+                    </span>
+                  </div>
+                  <div className="ch05-code-row">
+                    <span className="ch05-ln">2</span>
+                    <code>else if (age &gt;= 16 &amp;&amp; trained) return &quot;CLEAR&quot;;</code>
+                  </div>
+                </div>
+              </div>
 
               <button
                 type="button"
@@ -503,7 +544,7 @@ export const Ch04Mission: React.FC<Ch04MissionProps> = ({
                 onClick={handleCorruptedAutopilot}
               >
                 <AlertTriangle size={15} />
-                <span>{lang === 'zh-Hant' ? 'TEST CORRUPTED AUTOPILOT（測故障）' : 'TEST CORRUPTED AUTOPILOT'}</span>
+                <span>{lang === 'zh-Hant' ? '試射故障自動駕駛（看 ACE-16 撞牆）' : 'TEST CORRUPTED AUTOPILOT'}</span>
               </button>
             </>
           ) : (
@@ -617,6 +658,17 @@ export const Ch04Mission: React.FC<Ch04MissionProps> = ({
 
       {phase === 'battle' && (
         <div className="deck-stack">
+          <BattleGoalCard
+            lang={lang}
+            title={{ en: 'GOAL: CHECK CLEAR FIRST, THEN PRACTICE, ELSE WAIT', zh: '過關規則圖解：最嚴格的 CLEAR 排第一，再判 PRACTICE' }}
+            examples={[
+              { call: 'access(16, true, false)', chain: 'trained && age >= 16', answer: '"CLEAR"' },
+              { call: 'access(14, false, true)', chain: 'mentor && age >= 13', answer: '"PRACTICE"' },
+              { call: 'access(15, true, false)', chain: { en: 'neither qualifies', zh: '兩者皆不符' }, answer: '"WAIT"' },
+            ]}
+            hintCode={`if (trained && age >= 16) {\n    return "CLEAR";\n} else if (mentor && age >= 13) {\n    return "PRACTICE";\n}\nreturn "WAIT";`}
+          />
+
           <CodeTerminal
             value={code}
             starterCode={CH04_STARTER_CODE}
@@ -637,7 +689,7 @@ export const Ch04Mission: React.FC<Ch04MissionProps> = ({
               onClick={handleDeploySentinel}
             >
               <Zap size={15} />
-              <span>{t(UI_COPY.runDeploy, lang)}</span>
+              <span>{lang === 'zh-Hant' ? '發射程式攻擊 BOSS' : 'FIRE CODE AT BOSS'}</span>
             </button>
 
             {battleComplete && (

@@ -75,6 +75,7 @@ System.out.println(x + " " + y);`,
 export const CH02_SPLITTER_STARTER = `int tokens = 17;
 int squads = 5;
 
+// Example (17, 5) -> perSquad: 3, leftovers: 2, exactPerSquad: 3.4
 // TODO: declare int perSquad using /
 // TODO: declare int leftovers using %
 // TODO: declare double exactPerSquad using an explicit (double) cast
@@ -88,6 +89,7 @@ double taxRate = 0.08;
 double discountRate = 0.05;
 int crewSize = 3;
 
+// Example (5000, 3) -> tax: 400, discount: 250, total: 5150, each: 1716, left: 2
 // TODO: declare int taxCents and int discountCents using explicit (int) casts
 // TODO: declare int totalCents = subtotalCents; then use += taxCents and -= discountCents
 // TODO: declare int shareCents (/) and int leftoverCents (%)

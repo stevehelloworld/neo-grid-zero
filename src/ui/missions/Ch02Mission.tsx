@@ -16,11 +16,12 @@ import {
 import { MISSION_BRIEFINGS } from '../../game/missionBriefings';
 import { ChapterProgress, computeRank } from '../../game/store';
 import { PhaseId } from '../../game/types';
+import { BattleGoalCard } from '../BattleGoalCard';
 import { BreachPanel } from '../BreachPanel';
 import { CodeTerminal } from '../CodeTerminal';
 import { CutInData } from '../CutInBanner';
 import { MissionPopup } from '../MissionPopup';
-import { MissionStageLayout, ReactiveFeedbackInfo } from '../MissionStageLayout';
+import { CombatCue, MissionStageLayout, ReactiveFeedbackInfo } from '../MissionStageLayout';
 import { MarketCanvas } from '../stages/MarketCanvas';
 
 export interface Ch02MissionProps {
@@ -93,6 +94,14 @@ export const Ch02Mission: React.FC<Ch02MissionProps> = ({
   const [stepIdx, setStepIdx] = useState(0);
   const [autoPlaySeq, setAutoPlaySeq] = useState(0);
   const [feedbackBar, setFeedbackBar] = useState<ReactiveFeedbackInfo | null>(null);
+  const [bossHp, setBossHp] = useState(() => (progress.rank ? 0 : 100));
+  const [comboCount, setComboCount] = useState(0);
+  const [combatCue, setCombatCue] = useState<CombatCue | null>(null);
+
+  const fireCue = (kind: CombatCue['kind'], label: string) => {
+    setPulseKey((k) => k + 1);
+    setCombatCue((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind, label }));
+  };
 
   // Guided Popups
   const [popup, setPopup] = useState<PopupKind>(() =>
@@ -207,6 +216,8 @@ export const Ch02Mission: React.FC<Ch02MissionProps> = ({
 
     if (!res.passed) {
       sound.hitError();
+      setComboCount(0);
+      fireCue('overload', `WAVE ${res.wavesCleared + 1} FAIL!`);
       onUpdateProgress((p) => ({ ...p, battleMistakes: p.battleMistakes + 1 }));
       onCutIn({
         tag: `WAVE ${res.wavesCleared + 1} FAIL`,
@@ -228,8 +239,11 @@ export const Ch02Mission: React.FC<Ch02MissionProps> = ({
     setFeedbackBar(null);
     const nextCleared = { ...progress.encounterCleared, [encounter]: true };
     const bothCleared = Boolean(nextCleared.splitter && nextCleared.titan);
+    setComboCount((c) => Math.max(res.totalWaves, c + res.totalWaves));
 
     if (bothCleared) {
+      setBossHp(0);
+      fireCue('victory', 'TITAN KO!');
       const rank = computeRank(progress.breachMistakes, progress.battleMistakes);
       sound.missionClear();
       onUnlockChip(meta.chipId);
@@ -242,6 +256,8 @@ export const Ch02Mission: React.FC<Ch02MissionProps> = ({
       }));
       setPopup('boss-clear');
     } else {
+      setBossHp(50);
+      fireCue('shield', 'CRATES SPLIT!');
       onUpdateProgress((p) => ({ ...p, encounterCleared: nextCleared }));
       onCutIn({
         tag: 'STAGE CLEAR',
@@ -428,10 +444,17 @@ export const Ch02Mission: React.FC<Ch02MissionProps> = ({
         />
       }
       bossHud={
-        phase === 'battle' && encounter === 'titan'
-          ? { name: 'TRUNCATION TITAN', shields: 3, broken: brokenShields }
+        phase === 'battle'
+          ? {
+              name: encounter === 'titan' ? 'TRUNCATION TITAN' : 'CARGO SPLITTER',
+              shields: encounter === 'titan' ? 3 : 2,
+              broken: encounter === 'titan' ? brokenShields : splitterCleared ? 2 : 0,
+              hp: bossHp,
+              combo: comboCount,
+            }
           : undefined
       }
+      combatCue={combatCue}
       feedbackBar={feedbackBar}
       stepBanner={stepBanner}
       traceFrames={traceFrames}
@@ -440,9 +463,19 @@ export const Ch02Mission: React.FC<Ch02MissionProps> = ({
       autoPlaySeq={autoPlaySeq}
       stdout={stdoutShown}
       lang={lang}
+      defaultTraceCollapsed={phase === 'battle'}
     >
       {phase === 'recon' && (
         <div className="deck-stack">
+          <div className="recon-code-preview mono">
+            <div className="ch05-code-row">
+              <span className="ch05-ln">÷</span>
+              <code>
+                {units} / {squads} →{' '}
+                {lang === 'zh-Hant' ? '整數商 (/) · 餘數 (%) · 小數 ((double))' : 'quotient (/) · remainder (%) · decimal ((double))'}
+              </code>
+            </div>
+          </div>
           <div className="step-done-pill" style={{ borderColor: 'var(--border-subtle)', background: 'rgba(6, 11, 18, 0.72)', color: 'var(--ink-primary)' }}>
             <span className="mono">
               {units} crates ÷ {squads} squads
@@ -620,6 +653,25 @@ export const Ch02Mission: React.FC<Ch02MissionProps> = ({
             </button>
           </div>
 
+          <BattleGoalCard
+            lang={lang}
+            title={
+              encounter === 'splitter'
+                ? { en: 'GOAL: COMPUTE /, %, AND (double) EXACT DIVISION', zh: '過關規則圖解：算出整數商 /、餘數 % 與精確小數' }
+                : { en: 'GOAL: CAST TAX/DISCOUNT, += / -=, AND SPLIT TOTAL', zh: '過關規則圖解：計算稅金折扣（含 += -=）後平分總額' }
+            }
+            examples={
+              encounter === 'splitter'
+                ? [{ call: '17 tokens, 5 squads', chain: '17 / 5 = 3 · 17 % 5 = 2 · 17.0 / 5 = 3.4', answer: '3 / 2 / 3.4' }]
+                : [{ call: '5000¢, 3 crew', chain: 'total = 5000 + 400 - 250 = 5150', answer: '1716 / 2' }]
+            }
+            hintCode={
+              encounter === 'splitter'
+                ? `int perSquad = tokens / squads;\nint leftovers = tokens % squads;\ndouble exactPerSquad = (double) tokens / squads;`
+                : `int taxCents = (int) (subtotalCents * taxRate);\nint discountCents = (int) (subtotalCents * discountRate);\nint totalCents = subtotalCents;\ntotalCents += taxCents; totalCents -= discountCents;`
+            }
+          />
+
           <CodeTerminal
             value={encounter === 'splitter' ? splitterCode : titanCode}
             starterCode={encounter === 'splitter' ? CH02_SPLITTER_STARTER : CH02_TITAN_STARTER}
@@ -640,7 +692,7 @@ export const Ch02Mission: React.FC<Ch02MissionProps> = ({
               onClick={handleDeployBattle}
             >
               <Zap size={15} />
-              <span>{t(UI_COPY.runDeploy, lang)}</span>
+              <span>{lang === 'zh-Hant' ? '發射程式攻擊 BOSS' : 'FIRE CODE AT BOSS'}</span>
             </button>
 
             {battleComplete && (

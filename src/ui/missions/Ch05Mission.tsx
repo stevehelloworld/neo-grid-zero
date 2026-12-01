@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowRight, Check, Flame, Lightbulb, RefreshCw, ShieldAlert, Wrench, Zap } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Check, Flame, RefreshCw, ShieldAlert, Wrench, Zap } from 'lucide-react';
 import { sound } from '../../engine/audio/synth';
 import { Lang, t } from '../../engine/i18n/text';
 import { runStatements, TraceFrame } from '../../engine/vm';
@@ -17,6 +17,7 @@ import {
 import { MISSION_BRIEFINGS } from '../../game/missionBriefings';
 import { ChapterProgress, computeRank } from '../../game/store';
 import { PhaseId } from '../../game/types';
+import { BattleGoalCard } from '../BattleGoalCard';
 import { BreachPanel } from '../BreachPanel';
 import { CodeTerminal } from '../CodeTerminal';
 import { CutInData } from '../CutInBanner';
@@ -78,7 +79,6 @@ export const Ch05Mission: React.FC<Ch05MissionProps> = ({
   const [battleResult, setBattleResult] = useState<Ch05BattleResult | null>(null);
   const [inspectedTrial, setInspectedTrial] = useState<Ch05TrialResult | null>(null);
   const [chaosNote, setChaosNote] = useState<string | null>(null);
-  const [showHint, setShowHint] = useState(false);
 
   const [bossHp, setBossHp] = useState(() => (progress.rank ? 0 : 100));
   const [comboCount, setComboCount] = useState(0);
@@ -683,43 +683,15 @@ export const Ch05Mission: React.FC<Ch05MissionProps> = ({
 
       {phase === 'battle' && (
         <div className="deck-stack">
-          {/* Instant Visual Rule Card — crystal clear with zero prose */}
-          <div className="ch05-example-strip" aria-label="Mission examples">
-            <div className="ch05-example-head">
-              <span className="mono ch05-example-title">
-                {lang === 'zh-Hant' ? '過關規則圖解：每次 +gain 直到 >= target' : 'GOAL: ADD +gain UNTIL >= target'}
-              </span>
-              <button
-                type="button"
-                className={`ch05-hint-btn ${showHint ? 'active' : ''}`}
-                onClick={() => {
-                  sound.click();
-                  setShowHint((v) => !v);
-                }}
-                aria-expanded={showHint}
-              >
-                <Lightbulb size={13} />
-                <span>{lang === 'zh-Hant' ? '提示' : 'Hint'}</span>
-              </button>
-            </div>
-
-            <div className="ch05-example-rows mono">
-              <div className="ch05-ex-row">
-                <span className="ch05-ex-call">rounds(3, 4, 14)</span>
-                <span className="ch05-ex-chain">3 → 7 → 11 → 15</span>
-                <span className="ch05-ex-ans">3</span>
-              </div>
-              <div className="ch05-ex-row">
-                <span className="ch05-ex-call">rounds(15, 4, 15)</span>
-                <span className="ch05-ex-chain">{lang === 'zh-Hant' ? '15 已達標' : '15 >= 15'}</span>
-                <span className="ch05-ex-ans">0</span>
-              </div>
-            </div>
-
-            {showHint && (
-              <pre className="ch05-hint-drawer mono">{`while (charge < target) {\n    charge += gain;\n    count++;\n}`}</pre>
-            )}
-          </div>
+          <BattleGoalCard
+            lang={lang}
+            title={{ en: 'GOAL: ADD +gain UNTIL >= target', zh: '過關規則圖解：每次 +gain 直到 >= target' }}
+            examples={[
+              { call: 'rounds(3, 4, 14)', chain: '3 → 7 → 11 → 15', answer: '3' },
+              { call: 'rounds(15, 4, 15)', chain: { en: '15 >= 15', zh: '15 已達標' }, answer: '0' },
+            ]}
+            hintCode={`while (charge < target) {\n    charge += gain;\n    count++;\n}`}
+          />
 
           <CodeTerminal
             value={code}

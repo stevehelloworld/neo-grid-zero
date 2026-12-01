@@ -16,11 +16,12 @@ import {
 import { MISSION_BRIEFINGS } from '../../game/missionBriefings';
 import { ChapterProgress, computeRank } from '../../game/store';
 import { PhaseId } from '../../game/types';
+import { BattleGoalCard } from '../BattleGoalCard';
 import { BreachPanel } from '../BreachPanel';
 import { CodeTerminal } from '../CodeTerminal';
 import { CutInData } from '../CutInBanner';
 import { MissionPopup } from '../MissionPopup';
-import { MissionStageLayout, ReactiveFeedbackInfo } from '../MissionStageLayout';
+import { CombatCue, MissionStageLayout, ReactiveFeedbackInfo } from '../MissionStageLayout';
 import { ArchiveCanvas } from '../stages/ArchiveCanvas';
 
 export interface Ch03MissionProps {
@@ -93,6 +94,14 @@ export const Ch03Mission: React.FC<Ch03MissionProps> = ({
   const [stepIdx, setStepIdx] = useState(0);
   const [autoPlaySeq, setAutoPlaySeq] = useState(0);
   const [feedbackBar, setFeedbackBar] = useState<ReactiveFeedbackInfo | null>(null);
+  const [bossHp, setBossHp] = useState(() => (progress.rank ? 0 : 100));
+  const [comboCount, setComboCount] = useState(0);
+  const [combatCue, setCombatCue] = useState<CombatCue | null>(null);
+
+  const fireCue = (kind: CombatCue['kind'], label: string) => {
+    setPulseKey((k) => k + 1);
+    setCombatCue((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind, label }));
+  };
 
   // Guided Popups
   const [popup, setPopup] = useState<PopupKind>(() =>
@@ -290,6 +299,8 @@ export const Ch03Mission: React.FC<Ch03MissionProps> = ({
 
     if (!res.passed) {
       sound.hitError();
+      setComboCount(0);
+      fireCue('overload', 'MISMATCH!');
       onUpdateProgress((p) => ({ ...p, battleMistakes: p.battleMistakes + 1 }));
       onCutIn({
         tag: `WAVE ${res.wavesCleared + 1} FAIL`,
@@ -311,7 +322,10 @@ export const Ch03Mission: React.FC<Ch03MissionProps> = ({
     setFeedbackBar(null);
     const nextCleared = { ...progress.encounterCleared, [encounter]: true };
     const both = Boolean(nextCleared.initials && nextCleared.route);
+    setComboCount((c) => Math.max(res.trials.length, c + res.trials.length));
     if (both) {
+      setBossHp(0);
+      fireCue('victory', 'ARCHIVIST KO!');
       const rank = computeRank(progress.breachMistakes, progress.battleMistakes);
       sound.missionClear();
       onUnlockChip(meta.chipId);
@@ -324,6 +338,8 @@ export const Ch03Mission: React.FC<Ch03MissionProps> = ({
       }));
       setPopup('boss-clear');
     } else {
+      setBossHp(50);
+      fireCue('shield', 'SLICED!');
       onUpdateProgress((p) => ({ ...p, encounterCleared: nextCleared }));
       onCutIn({
         tag: 'STAGE CLEAR',
@@ -531,10 +547,17 @@ export const Ch03Mission: React.FC<Ch03MissionProps> = ({
         />
       }
       bossHud={
-        phase === 'battle' && encounter === 'route'
-          ? { name: 'IMMUTABLE ARCHIVIST', shields: 3, broken: brokenShields }
+        phase === 'battle'
+          ? {
+              name: encounter === 'route' ? 'IMMUTABLE ARCHIVIST' : 'INITIALS SLICER',
+              shields: encounter === 'route' ? 3 : 2,
+              broken: encounter === 'route' ? brokenShields : initialsCleared ? 2 : 0,
+              hp: bossHp,
+              combo: comboCount,
+            }
           : undefined
       }
+      combatCue={combatCue}
       feedbackBar={feedbackBar}
       stepBanner={stepBanner}
       traceFrames={traceFrames}
@@ -543,6 +566,7 @@ export const Ch03Mission: React.FC<Ch03MissionProps> = ({
       autoPlaySeq={autoPlaySeq}
       stdout={stdoutShown}
       lang={lang}
+      defaultTraceCollapsed={phase === 'battle'}
     >
       {phase === 'recon' && (
         <div className="deck-stack">
@@ -617,7 +641,11 @@ export const Ch03Mission: React.FC<Ch03MissionProps> = ({
           ) : (
             <>
               <div className="step-done-pill">
-                <span className="mono">✓ &quot;RON&quot; sliced with substring(1, 4)</span>
+                <span className="mono">
+                  {lang === 'zh-Hant'
+                    ? `✓ 已切出 "RON" · 點下方兩個陷阱實驗（${(oobSeen ? 1 : 0) + (immutableSeen ? 1 : 0)}/2）`
+                    : `✓ "RON" sliced · Try both trap demos below (${(oobSeen ? 1 : 0) + (immutableSeen ? 1 : 0)}/2)`}
+                </span>
                 <button
                   type="button"
                   className="step-adjust-btn"
@@ -750,11 +778,30 @@ export const Ch03Mission: React.FC<Ch03MissionProps> = ({
             </button>
           </div>
 
-          <div className="mission-goal mono">
-            {encounter === 'initials'
-              ? 'initials("Ada", "Lovelace") → "A.L."  ·  initials("grace", "Hopper") → "g.H."'
-              : 'routeSuffix("west-42") → "42"  ·  routeSuffix("A-7") → "7"'}
-          </div>
+          <BattleGoalCard
+            lang={lang}
+            title={
+              encounter === 'initials'
+                ? { en: 'GOAL: SLICE 1ST LETTER OF EACH WORD + "."', zh: '過關規則圖解：擷取兩個名字的首字並加上句點' }
+                : { en: 'GOAL: FIND "-" WITH indexOf THEN SLICE AFTER IT', zh: '過關規則圖解：找 "-" 位置，切出後方所有字元' }
+            }
+            examples={
+              encounter === 'initials'
+                ? [
+                    { call: 'initials("Ada", "Lovelace")', chain: '"A" + "." + "L" + "."', answer: '"A.L."' },
+                    { call: 'initials("grace", "Hopper")', chain: '"g" + "." + "H" + "."', answer: '"g.H."' },
+                  ]
+                : [
+                    { call: 'routeSuffix("west-42")', chain: 'dash = 4 -> substring(5)', answer: '"42"' },
+                    { call: 'routeSuffix("A-7")', chain: 'dash = 1 -> substring(2)', answer: '"7"' },
+                  ]
+            }
+            hintCode={
+              encounter === 'initials'
+                ? `return first.substring(0, 1) + "." + last.substring(0, 1) + ".";`
+                : `int dash = route.indexOf("-");\nreturn route.substring(dash + 1);`
+            }
+          />
 
           <CodeTerminal
             value={encounter === 'initials' ? initialsCode : routeCode}
@@ -799,7 +846,7 @@ export const Ch03Mission: React.FC<Ch03MissionProps> = ({
               onClick={handleDeployBattle}
             >
               <Zap size={15} />
-              <span>{t(UI_COPY.runDeploy, lang)}</span>
+              <span>{lang === 'zh-Hant' ? '發射程式攻擊 BOSS' : 'FIRE CODE AT BOSS'}</span>
             </button>
 
             {battleComplete && (

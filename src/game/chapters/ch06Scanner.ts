@@ -88,9 +88,15 @@ n = n / 10;`,
 ];
 
 export const CH06_STARTER_CODE = `static int longestRun(String readings) {
-    // readings contains only "O" and "X" (or may be empty "")
-    // Return the longest consecutive run of "O" in a single pass
-    return 0;
+    // Example: longestRun("OOXOOO") -> 3
+    // Example: longestRun("") -> 0
+    int cur = 0;
+    int best = 0;
+
+    // TODO: loop i from 0 to readings.length() - 1
+    // if readings.substring(i, i + 1).equals("O") -> cur++, update best
+
+    return best;
 }`;
 
 export interface Ch06TrialSpec {

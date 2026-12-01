@@ -3653,6 +3653,8 @@ p {
   color: #fde68a;
   font-size: 11.5px;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .ch05-hint-btn.active {
@@ -3703,4 +3705,186 @@ p {
   font-size: 12px;
   line-height: 1.45;
   overflow-x: auto;
+}
+
+
+/* ================================================================
+   SHARED ARCADE COMBAT HUD, FLOATING CALLOUTS & VISUAL RECON STRIPS
+   ================================================================ */
+
+.boss-hp-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.boss-hp-track {
+  width: 66px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 42, 95, 0.45);
+  overflow: hidden;
+}
+
+.boss-hp-fill {
+  width: 100%;
+  height: 100%;
+  background: #ff2a5f;
+  transform-origin: left center;
+  transition: transform 0.25s ease, background-color 0.25s ease;
+}
+
+.boss-hp-fill.low {
+  background: #ff9500;
+}
+
+.boss-hp-fill.ko {
+  background: #b8ff3c;
+}
+
+.boss-hp-num {
+  font-size: 10px;
+  font-weight: 700;
+  color: #e2e8f0;
+  min-width: 28px;
+  text-align: right;
+}
+
+.boss-combo-pill {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(184, 255, 60, 0.18);
+  border: 1px solid rgba(184, 255, 60, 0.7);
+  color: #d9f99d;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.arena-float-callout {
+  position: absolute;
+  top: 44px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+  animation: arenaFloatUp 0.82s ease-out forwards;
+  white-space: nowrap;
+}
+
+.arena-float-callout.hit {
+  background: rgba(0, 240, 255, 0.2);
+  border: 1px solid rgba(0, 240, 255, 0.75);
+  color: #cffafe;
+}
+
+.arena-float-callout.shield,
+.arena-float-callout.victory {
+  background: rgba(184, 255, 60, 0.22);
+  border: 1px solid rgba(184, 255, 60, 0.85);
+  color: #ecfccb;
+}
+
+.arena-float-callout.overload {
+  background: rgba(255, 42, 95, 0.24);
+  border: 1px solid rgba(255, 42, 95, 0.85);
+  color: #ffe4e6;
+}
+
+@keyframes arenaFloatUp {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 8px) scale(0.92);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -18px) scale(0.98);
+  }
+}
+
+.arena-frame.arena-cue-hit {
+  border-color: rgba(0, 240, 255, 0.75);
+}
+
+.arena-frame.arena-cue-shield,
+.arena-frame.arena-cue-victory {
+  border-color: rgba(184, 255, 60, 0.85);
+  animation: arenaHitShake 0.34s ease;
+}
+
+.arena-frame.arena-cue-overload {
+  border-color: rgba(255, 42, 95, 0.9);
+  animation: arenaHitShake 0.4s ease;
+}
+
+@keyframes arenaHitShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-5px); }
+  45% { transform: translateX(5px); }
+  70% { transform: translateX(-3px); }
+  88% { transform: translateX(3px); }
+}
+
+.recon-code-preview {
+  background: #08101c;
+  border: 1px solid rgba(0, 240, 255, 0.28);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.recon-signal-strip {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 5px;
+  padding: 8px;
+  border-radius: 10px;
+  background: #08101c;
+  border: 1px solid rgba(0, 240, 255, 0.25);
+}
+
+.recon-sig-cell {
+  height: 32px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  background: #0f1b2d;
+  border: 1px solid rgba(148, 179, 204, 0.2);
+  color: #64748b;
+}
+
+.recon-sig-cell.visited.o {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.55);
+  color: #a7f3d0;
+}
+
+.recon-sig-cell.visited.x {
+  background: rgba(244, 63, 94, 0.18);
+  border-color: rgba(244, 63, 94, 0.55);
+  color: #fecdd3;
+}
+
+.recon-sig-cell.cursor {
+  outline: 2px solid #00f0ff;
+  outline-offset: 1px;
+}
+
+@media (max-width: 640px) {
+  .boss-hp-track {
+    width: 48px;
+  }
 }

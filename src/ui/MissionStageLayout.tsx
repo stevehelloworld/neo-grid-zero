@@ -1,13 +1,21 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { HelpCircle } from 'lucide-react';
 import { Lang } from '../engine/i18n/text';
 import { TraceFrame } from '../engine/vm';
 import { TraceInspector } from './TraceInspector';
 
+export interface CombatCue {
+  seq: number;
+  kind: 'hit' | 'shield' | 'overload' | 'victory';
+  label: string;
+}
+
 export interface BossHudInfo {
   name: string;
   shields: number;
   broken: number;
+  hp?: number;
+  combo?: number;
 }
 
 export interface StepBannerInfo {
@@ -24,6 +32,7 @@ export interface ReactiveFeedbackInfo {
 export interface MissionStageLayoutProps {
   stage: React.ReactNode;
   bossHud?: BossHudInfo;
+  combatCue?: CombatCue | null;
   feedbackBar?: ReactiveFeedbackInfo | null;
   stepBanner?: StepBannerInfo;
   traceFrames: TraceFrame[];
@@ -39,6 +48,7 @@ export interface MissionStageLayoutProps {
 export const MissionStageLayout: React.FC<MissionStageLayoutProps> = ({
   stage,
   bossHud,
+  combatCue = null,
   feedbackBar = null,
   stepBanner,
   traceFrames,
@@ -50,15 +60,46 @@ export const MissionStageLayout: React.FC<MissionStageLayoutProps> = ({
   defaultTraceCollapsed = false,
   children,
 }) => {
+  const [activeCue, setActiveCue] = useState<CombatCue | null>(null);
+
+  useEffect(() => {
+    if (!combatCue) return;
+    setActiveCue(combatCue);
+    const tid = window.setTimeout(() => {
+      setActiveCue((cur) => (cur?.seq === combatCue.seq ? null : cur));
+    }, 850);
+    return () => window.clearTimeout(tid);
+  }, [combatCue]);
+
+  const cueFrameClass = activeCue ? `arena-cue-${activeCue.kind}` : '';
+  const bossHp = bossHud?.hp;
+  const combo = bossHud?.combo ?? 0;
+
   return (
     <main className="mission-shell">
       <div className="mission-arena-col">
-        <div className={`arena-frame ${bossHud ? 'arena-has-boss' : ''}`}>
+        <div className={`arena-frame ${bossHud ? 'arena-has-boss' : ''} ${cueFrameClass}`}>
           <div className="arena-stage-wrap">
             {stage}
             {bossHud && (
-              <div className="arena-boss-hud" aria-label="Boss shields">
+              <div className="arena-boss-hud" aria-label="Boss shields and health">
                 <span className="boss-hud-name">{bossHud.name}</span>
+                {combo >= 2 && (
+                  <span className="boss-combo-pill mono" aria-label={`Combo ${combo}`}>
+                    ×{combo}
+                  </span>
+                )}
+                {bossHp !== undefined && (
+                  <div className="boss-hp-wrap" title={`HP ${Math.round(bossHp)}%`}>
+                    <div className="boss-hp-track">
+                      <div
+                        className={`boss-hp-fill ${bossHp <= 0 ? 'ko' : bossHp <= 40 ? 'low' : ''}`}
+                        style={{ transform: `scaleX(${Math.max(0, Math.min(100, bossHp)) / 100})` }}
+                      />
+                    </div>
+                    <span className="boss-hp-num mono">{Math.round(Math.max(0, bossHp))}%</span>
+                  </div>
+                )}
                 <div className="shield-pips">
                   {Array.from({ length: bossHud.shields }).map((_, i) => (
                     <div
@@ -67,6 +108,16 @@ export const MissionStageLayout: React.FC<MissionStageLayoutProps> = ({
                     />
                   ))}
                 </div>
+              </div>
+            )}
+
+            {activeCue && (
+              <div
+                key={activeCue.seq}
+                className={`arena-float-callout mono ${activeCue.kind}`}
+                aria-hidden="true"
+              >
+                {activeCue.label}
               </div>
             )}
           </div>

@@ -90,10 +90,11 @@ if (age >= 13) {
 ];
 
 export const CH04_STARTER_CODE = `static String access(int age, boolean trained, boolean mentor) {
-    // Rules:
-    //   CLEAR    -> trained AND age >= 16 (highest priority!)
-    //   PRACTICE -> mentor AND age >= 13
-    //   WAIT     -> otherwise
+    // Examples:
+    //   access(16, true, true)   -> "CLEAR"
+    //   access(14, false, true)  -> "PRACTICE"
+    //   access(15, true, false)  -> "WAIT"
+    // Priority: CLEAR (trained && age >= 16) > PRACTICE (mentor && age >= 13) > WAIT
     return "WAIT";
 }`;
 

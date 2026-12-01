@@ -72,22 +72,22 @@ System.out.println(b + ":" + c);`,
 export const CH01_SWAP_STARTER = `int left = 7;
 int right = 12;
 
-// TODO: declare int temp to preserve one value and swap left & right
+// Goal: swap left and right so output is Left: 12 / Right: 7
+// TODO: declare int temp to hold left before overwriting it
 
 System.out.println("Left: " + left);
 System.out.println("Right: " + right);`;
 
-export const CH01_REACTOR_STARTER = `// Declare initial readings:
-//   int energy = 120;
-//   int used = 45;
-// Calculate int remaining, and copy it into int initialRemaining
-// Reassign energy = 150; used = 65; and recalculate remaining
-// Declare boolean online = true;
-// Print three lines:
+export const CH01_REACTOR_STARTER = `// Step 1: calculate remaining & snapshot it in initialRemaining
+int energy = 120;
+int used = 45;
+
+// Step 2: reassign energy = 150; used = 65; then recalculate remaining
+// Step 3: declare boolean online = true;
+// Expected output:
 //   Initial: 75
 //   Updated: 85
 //   Online: true
-
 `;
 
 export function evaluateSwapEncounter(source: string): Ch01EncounterResult {
