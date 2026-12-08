@@ -1,0 +1,878 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import QRCode from 'qrcode';
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Eye,
+  GitBranch,
+  Globe,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  Share2,
+  Swords,
+  Trash2,
+  X,
+  Zap,
+} from 'lucide-react';
+import { sound } from '../../engine/audio/synth';
+import { Lang, t } from '../../engine/i18n/text';
+import {
+  buildShowcaseUrl,
+  CAPSTONE_MOVE_INFO,
+  CapstoneAccent,
+  CapstoneCombinator,
+  CapstoneMove,
+  CapstoneOp,
+  CapstoneProject,
+  CapstoneVar,
+  compileFlowchartToJava,
+  createDefaultCapstoneProject,
+  evaluateCapstoneAllBosses,
+  FlowRuleNode,
+} from '../../game/capstone/capstoneEngine';
+import { CodeTerminal } from '../CodeTerminal';
+import { CapstoneArenaCanvas } from './CapstoneArenaCanvas';
+import { FlowchartCanvas } from './FlowchartCanvas';
+
+export interface CapstoneStudioProps {
+  project: CapstoneProject;
+  onChangeProject: (next: CapstoneProject) => void;
+  onBackToMap: () => void;
+  onPreviewShowcase: (project: CapstoneProject) => void;
+  lang: Lang;
+  onToggleLang: () => void;
+}
+
+const VAR_OPTIONS: Array<{ value: CapstoneVar; label: { en: string; zh: string } }> = [
+  { value: 'hp', label: { en: 'hp (Player HP)', zh: 'hp（我方血量）' } },
+  { value: 'bossHp', label: { en: 'bossHp (Boss HP)', zh: 'bossHp（Boss 血量）' } },
+  { value: 'energy', label: { en: 'energy (Energy)', zh: 'energy（目前能量）' } },
+  { value: 'turn', label: { en: 'turn (Round #)', zh: 'turn（目前回合數）' } },
+  { value: 'turnMod3', label: { en: 'turn % 3 (Heavy check)', zh: 'turn % 3（3 倍數回合檢查）' } },
+];
+
+const OP_OPTIONS: CapstoneOp[] = ['<=', '<', '==', '>=', '>'];
+const MOVE_OPTIONS: CapstoneMove[] = ['OVERDRIVE', 'SHIELD', 'CHARGE', 'STRIKE'];
+const ACCENT_OPTIONS: Array<{ id: CapstoneAccent; label: string; hex: string }> = [
+  { id: 'cyan', label: 'CYAN', hex: '#00F0FF' },
+  { id: 'lime', label: 'LIME', hex: '#B8FF3C' },
+  { id: 'amber', label: 'AMBER', hex: '#FF9500' },
+  { id: 'crimson', label: 'CRIMSON', hex: '#FF2A5F' },
+];
+
+export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
+  project,
+  onChangeProject,
+  onBackToMap,
+  onPreviewShowcase,
+  lang,
+  onToggleLang,
+}) => {
+  const [step, setStep] = useState<'plan' | 'arena'>('plan');
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(
+    project.nodes[0]?.id ?? null,
+  );
+  const [tierIdx, setTierIdx] = useState(1); // Default show Tier 2 Pulse Titan
+  const [turnIdx, setTurnIdx] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [pulseKey, setPulseKey] = useState(0);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState('');
+  const [copiedUrl, setCopiedUrl] = useState(false);
+
+  const report = useMemo(
+    () => evaluateCapstoneAllBosses(project.code, project.nodes),
+    [project.code, project.nodes],
+  );
+
+  const activeBossRes = report.results[tierIdx] ?? report.results[0];
+  const currentLog = activeBossRes.logs[turnIdx] ?? activeBossRes.logs[activeBossRes.logs.length - 1] ?? null;
+
+  useEffect(() => {
+    setTurnIdx(0);
+    setPlaying(false);
+  }, [tierIdx, activeBossRes.logs.length]);
+
+  useEffect(() => {
+    if (!playing) return;
+    if (turnIdx >= activeBossRes.logs.length - 1) {
+      setPlaying(false);
+      return;
+    }
+    const tid = window.setTimeout(() => {
+      setTurnIdx((i) => Math.min(activeBossRes.logs.length - 1, i + 1));
+      setPulseKey((k) => k + 1);
+    }, 650);
+    return () => window.clearTimeout(tid);
+  }, [playing, turnIdx, activeBossRes.logs.length]);
+
+  const showcaseUrl = useMemo(() => buildShowcaseUrl(project), [project]);
+
+  useEffect(() => {
+    if (!shareOpen) return;
+    let active = true;
+    QRCode.toDataURL(showcaseUrl, {
+      width: 220,
+      margin: 2,
+      color: { dark: '#071120', light: '#f4f8ff' },
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setQrDataUrl('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [shareOpen, showcaseUrl]);
+
+  const updateProject = (patch: Partial<CapstoneProject>) => {
+    onChangeProject({
+      ...project,
+      ...patch,
+      updatedAt: Date.now(),
+    });
+  };
+
+  const updateNode = (id: string, patch: Partial<FlowRuleNode>) => {
+    const nextNodes = project.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n));
+    updateProject({ nodes: nextNodes });
+  };
+
+  const handleAddNode = () => {
+    if (project.nodes.length >= 6) return;
+    sound.click();
+    const newId = `r${Date.now().toString(36).slice(-4)}`;
+    const newNode: FlowRuleNode = {
+      id: newId,
+      label: lang === 'zh-Hant' ? '自訂戰術判斷' : 'Custom tactical rule',
+      primary: { variable: 'energy', op: '>=', value: 40 },
+      combinator: 'none',
+      action: 'OVERDRIVE',
+    };
+    updateProject({ nodes: [...project.nodes, newNode] });
+    setSelectedNodeId(newId);
+  };
+
+  const handleMoveNode = (idx: number, delta: -1 | 1) => {
+    const target = idx + delta;
+    if (target < 0 || target >= project.nodes.length) return;
+    sound.click();
+    const copy = [...project.nodes];
+    const [picked] = copy.splice(idx, 1);
+    copy.splice(target, 0, picked);
+    updateProject({ nodes: copy });
+  };
+
+  const handleDeleteNode = (id: string) => {
+    sound.click();
+    const nextNodes = project.nodes.filter((n) => n.id !== id);
+    updateProject({ nodes: nextNodes });
+    if (selectedNodeId === id) {
+      setSelectedNodeId(nextNodes[0]?.id ?? null);
+    }
+  };
+
+  const handleCompileToArena = () => {
+    sound.deploy();
+    const generated = compileFlowchartToJava(project.nodes, project.defaultAction);
+    updateProject({ code: generated });
+    setStep('arena');
+    setTurnIdx(0);
+    setPulseKey((k) => k + 1);
+    setPlaying(true);
+  };
+
+  const handleRegenerateJava = () => {
+    sound.click();
+    const generated = compileFlowchartToJava(project.nodes, project.defaultAction);
+    updateProject({ code: generated });
+    setTurnIdx(0);
+    setPulseKey((k) => k + 1);
+  };
+
+  const handleCopyShowcase = async () => {
+    try {
+      await navigator.clipboard.writeText(showcaseUrl);
+      sound.click();
+      setCopiedUrl(true);
+      window.setTimeout(() => setCopiedUrl(false), 2000);
+    } catch {
+      setCopiedUrl(false);
+    }
+  };
+
+  return (
+    <div className="capstone-shell">
+      {/* Studio Header */}
+      <header className="topbar capstone-topbar">
+        <div className="topbar-left">
+          <button
+            type="button"
+            className="hud-btn hud-back-btn"
+            onClick={() => {
+              sound.click();
+              onBackToMap();
+            }}
+          >
+            <ArrowLeft size={14} />
+            <span className="hud-label-desktop">{lang === 'zh-Hant' ? '地圖' : 'Map'}</span>
+          </button>
+          <div className="topbar-mission-title">
+            <span className="topbar-ch-num mono">LAB</span>
+            <span className="topbar-ch-name">
+              {lang === 'zh-Hant' ? '期末流程圖與機甲戰術工坊' : 'Capstone Mecha Studio'}
+            </span>
+          </div>
+        </div>
+
+        <nav className="topbar-steps" aria-label="Capstone steps">
+          <button
+            type="button"
+            className={`hud-step ${step === 'plan' ? 'current' : 'done'}`}
+            onClick={() => {
+              sound.click();
+              setStep('plan');
+            }}
+          >
+            <GitBranch size={13} />
+            <span>{lang === 'zh-Hant' ? '1 畫流程圖' : '1 Flowchart'}</span>
+          </button>
+          <button
+            type="button"
+            className={`hud-step ${step === 'arena' ? 'current' : ''}`}
+            onClick={() => {
+              sound.click();
+              setStep('arena');
+            }}
+          >
+            <Swords size={13} />
+            <span>{lang === 'zh-Hant' ? '2 寫程式實戰' : '2 Code & Arena'}</span>
+          </button>
+        </nav>
+
+        <div className="topbar-right">
+          <div className="capstone-score-pill mono" title="Total Capstone Score">
+            <span>RANK {report.rank}</span>
+            <strong>{report.totalScore}</strong>
+            <span>({report.bossesCleared}/3)</span>
+          </div>
+
+          <button
+            type="button"
+            className="hud-btn quiet-util"
+            onClick={() => {
+              sound.click();
+              onToggleLang();
+            }}
+          >
+            <Globe size={14} />
+            <span>{lang === 'en' ? 'EN / 繁' : '繁 / EN'}</span>
+          </button>
+
+          <button
+            type="button"
+            className="hud-btn hud-capstone-share"
+            onClick={() => {
+              sound.click();
+              setShareOpen(true);
+            }}
+          >
+            <Share2 size={14} />
+            <span>{lang === 'zh-Hant' ? '線上展示連結' : 'Share'}</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      {step === 'plan' ? (
+        <main className="capstone-workspace">
+          <section className="capstone-left-pane">
+            <div className="capstone-card">
+              <div className="capstone-card-head">
+                <span className="mono">{lang === 'zh-Hant' ? '機甲展示名片' : 'MECHA IDENTITY'}</span>
+                <div className="capstone-accent-row" role="radiogroup" aria-label="Accent color">
+                  {ACCENT_OPTIONS.map((a) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      className={`capstone-swatch ${project.accent === a.id ? 'active' : ''}`}
+                      style={{ backgroundColor: a.hex }}
+                      aria-label={a.label}
+                      onClick={() => {
+                        sound.click();
+                        updateProject({ accent: a.id });
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="capstone-identity-grid">
+                <label className="capstone-input-group">
+                  <span>{lang === 'zh-Hant' ? '機甲代號' : 'Mecha Name'}</span>
+                  <input
+                    type="text"
+                    maxLength={24}
+                    value={project.mechName}
+                    onChange={(e) => updateProject({ mechName: e.target.value })}
+                  />
+                </label>
+                <label className="capstone-input-group">
+                  <span>{lang === 'zh-Hant' ? '創作者姓名 / 座號' : 'Author'}</span>
+                  <input
+                    type="text"
+                    maxLength={20}
+                    value={project.author}
+                    onChange={(e) => updateProject({ author: e.target.value })}
+                  />
+                </label>
+              </div>
+              <label className="capstone-input-group" style={{ marginTop: 8 }}>
+                <span>{lang === 'zh-Hant' ? '戰術設計簡介（會顯示在線上展示頁）' : 'Strategy Pitch'}</span>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={project.pitch}
+                  onChange={(e) => updateProject({ pitch: e.target.value })}
+                />
+              </label>
+            </div>
+
+            <div className="capstone-card">
+              <div className="capstone-card-head">
+                <span className="mono">{lang === 'zh-Hant' ? '即時決策流程圖（由上往下依序判斷）' : 'LIVE FLOWCHART (TOP-DOWN)'}</span>
+                <span className="mono capstone-hint-tag">Ch.04 · Ch.05</span>
+              </div>
+              <FlowchartCanvas
+                nodes={project.nodes}
+                defaultAction={project.defaultAction}
+                lang={lang}
+                selectedNodeId={selectedNodeId}
+                onSelectNode={(id) => {
+                  sound.click();
+                  setSelectedNodeId(id);
+                }}
+              />
+            </div>
+          </section>
+
+          <section className="capstone-right-pane">
+            <div className="capstone-card">
+              <div className="capstone-card-head">
+                <span className="mono">
+                  {lang === 'zh-Hant' ? '流程圖規則積木（最多 6 個條件）' : 'DECISION NODES (MAX 6)'}
+                </span>
+                <div className="capstone-mini-actions">
+                  <button
+                    type="button"
+                    className="tac-btn ghost"
+                    onClick={() => {
+                      sound.click();
+                      const fresh = createDefaultCapstoneProject(lang);
+                      onChangeProject(fresh);
+                      setSelectedNodeId(fresh.nodes[0]?.id ?? null);
+                    }}
+                  >
+                    <RotateCcw size={13} />
+                    <span>{lang === 'zh-Hant' ? '重設範例' : 'Reset'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="tac-btn primary"
+                    disabled={project.nodes.length >= 6}
+                    onClick={handleAddNode}
+                  >
+                    <Plus size={14} />
+                    <span>{lang === 'zh-Hant' ? '新增菱形節點' : 'Add Node'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="capstone-rules-list">
+                {project.nodes.map((node, idx) => (
+                  <div
+                    key={node.id}
+                    className={`capstone-rule-card ${selectedNodeId === node.id ? 'selected' : ''}`}
+                    onClick={() => setSelectedNodeId(node.id)}
+                  >
+                    <div className="capstone-rule-head">
+                      <span className="mono capstone-rule-badge">
+                        {idx === 0 ? 'IF' : 'ELSE IF'} #{idx + 1}
+                      </span>
+                      <input
+                        type="text"
+                        className="capstone-rule-label"
+                        placeholder={lang === 'zh-Hant' ? '這條規則的戰術意義…' : 'Rule note…'}
+                        maxLength={40}
+                        value={node.label}
+                        onChange={(e) => updateNode(node.id, { label: e.target.value })}
+                      />
+                      <div className="capstone-rule-btns">
+                        <button
+                          type="button"
+                          aria-label="Move rule up"
+                          disabled={idx === 0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleMoveNode(idx, -1);
+                          }}
+                        >
+                          <ArrowUp size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Move rule down"
+                          disabled={idx === project.nodes.length - 1}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleMoveNode(idx, 1);
+                          }}
+                        >
+                          <ArrowDown size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Delete rule"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteNode(node.id);
+                          }}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="capstone-cond-row">
+                      <select
+                        aria-label="Primary variable"
+                        value={node.primary.variable}
+                        onChange={(e) =>
+                          updateNode(node.id, {
+                            primary: { ...node.primary, variable: e.target.value as CapstoneVar },
+                          })
+                        }
+                      >
+                        {VAR_OPTIONS.map((v) => (
+                          <option key={v.value} value={v.value}>
+                            {t(v.label, lang)}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        aria-label="Primary operator"
+                        value={node.primary.op}
+                        onChange={(e) =>
+                          updateNode(node.id, {
+                            primary: { ...node.primary, op: e.target.value as CapstoneOp },
+                          })
+                        }
+                      >
+                        {OP_OPTIONS.map((op) => (
+                          <option key={op} value={op}>
+                            {op}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        aria-label="Primary value"
+                        value={node.primary.value}
+                        onChange={(e) =>
+                          updateNode(node.id, {
+                            primary: { ...node.primary, value: Number(e.target.value) || 0 },
+                          })
+                        }
+                      />
+                    </div>
+
+                    <div className="capstone-cond-row">
+                      <select
+                        aria-label="Logical combinator"
+                        value={node.combinator}
+                        onChange={(e) => {
+                          const nextCb = e.target.value as CapstoneCombinator;
+                          updateNode(node.id, {
+                            combinator: nextCb,
+                            secondary:
+                              nextCb !== 'none'
+                                ? node.secondary ?? { variable: 'energy', op: '>=', value: 15 }
+                                : undefined,
+                          });
+                        }}
+                      >
+                        <option value="none">{lang === 'zh-Hant' ? '（無第二條件）' : '(No 2nd cond)'}</option>
+                        <option value="&&">{lang === 'zh-Hant' ? '且 &&（兩者皆成立）' : 'AND &&'}</option>
+                        <option value="||">{lang === 'zh-Hant' ? '或 ||（任一成立）' : 'OR ||'}</option>
+                      </select>
+
+                      {node.combinator !== 'none' && node.secondary && (
+                        <>
+                          <select
+                            aria-label="Secondary variable"
+                            value={node.secondary.variable}
+                            onChange={(e) =>
+                              updateNode(node.id, {
+                                secondary: {
+                                  ...node.secondary!,
+                                  variable: e.target.value as CapstoneVar,
+                                },
+                              })
+                            }
+                          >
+                            {VAR_OPTIONS.map((v) => (
+                              <option key={v.value} value={v.value}>
+                                {t(v.label, lang)}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            aria-label="Secondary operator"
+                            value={node.secondary.op}
+                            onChange={(e) =>
+                              updateNode(node.id, {
+                                secondary: { ...node.secondary!, op: e.target.value as CapstoneOp },
+                              })
+                            }
+                          >
+                            {OP_OPTIONS.map((op) => (
+                              <option key={op} value={op}>
+                                {op}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="number"
+                            aria-label="Secondary value"
+                            value={node.secondary.value}
+                            onChange={(e) =>
+                              updateNode(node.id, {
+                                secondary: {
+                                  ...node.secondary!,
+                                  value: Number(e.target.value) || 0,
+                                },
+                              })
+                            }
+                          />
+                        </>
+                      )}
+                    </div>
+
+                    <div className="capstone-action-row">
+                      <span className="mono">{lang === 'zh-Hant' ? '是 YES → 執行動作' : 'YES → Action'}</span>
+                      <select
+                        aria-label="Rule action"
+                        value={node.action}
+                        onChange={(e) =>
+                          updateNode(node.id, { action: e.target.value as CapstoneMove })
+                        }
+                      >
+                        {MOVE_OPTIONS.map((mv) => (
+                          <option key={mv} value={mv}>
+                            {t(CAPSTONE_MOVE_INFO[mv].label, lang)} ({t(CAPSTONE_MOVE_INFO[mv].desc, lang)})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="capstone-else-bar">
+                <span className="mono">{lang === 'zh-Hant' ? '否則 ELSE（預設動作）' : 'ELSE Default Action'}</span>
+                <select
+                  aria-label="Default action"
+                  value={project.defaultAction}
+                  onChange={(e) =>
+                    updateProject({ defaultAction: e.target.value as CapstoneMove })
+                  }
+                >
+                  {MOVE_OPTIONS.map((mv) => (
+                    <option key={mv} value={mv}>
+                      {t(CAPSTONE_MOVE_INFO[mv].label, lang)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                className="tac-btn lime deck-primary-cta"
+                style={{ marginTop: 12 }}
+                onClick={handleCompileToArena}
+              >
+                <Zap size={15} />
+                <span>
+                  {lang === 'zh-Hant'
+                    ? '依流程圖產生 Java 並前往實戰 →'
+                    : 'Generate Java & Enter Arena →'}
+                </span>
+              </button>
+            </div>
+          </section>
+        </main>
+      ) : (
+        <main className="capstone-workspace arena">
+          <section className="capstone-left-pane">
+            <div className="capstone-tier-tabs" role="tablist">
+              {report.results.map((res, idx) => (
+                <button
+                  key={res.boss.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tierIdx === idx}
+                  className={`capstone-tier-btn ${tierIdx === idx ? 'active' : ''} ${res.won ? 'won' : 'lost'}`}
+                  onClick={() => {
+                    sound.click();
+                    setTierIdx(idx);
+                  }}
+                >
+                  <span>0{res.boss.tier} · {t(res.boss.name, lang)}</span>
+                  <strong className="mono">{res.won ? `✓ ${res.score}` : `✕ ${res.score}`}</strong>
+                </button>
+              ))}
+            </div>
+
+            <CapstoneArenaCanvas
+              mechName={project.mechName}
+              accent={project.accent}
+              boss={activeBossRes.boss}
+              turnLog={currentLog}
+              won={activeBossRes.won && turnIdx >= activeBossRes.logs.length - 1}
+              pulseKey={pulseKey}
+              lang={lang}
+            />
+
+            <div className="capstone-playback-bar">
+              <button
+                type="button"
+                className="capstone-pb-btn"
+                disabled={turnIdx <= 0}
+                onClick={() => {
+                  setPlaying(false);
+                  setTurnIdx((i) => Math.max(0, i - 1));
+                  setPulseKey((k) => k + 1);
+                }}
+              >
+                <ChevronLeft size={15} />
+              </button>
+              <button
+                type="button"
+                className="capstone-pb-btn primary"
+                onClick={() => {
+                  if (turnIdx >= activeBossRes.logs.length - 1) setTurnIdx(0);
+                  setPlaying((p) => !p);
+                  setPulseKey((k) => k + 1);
+                }}
+              >
+                {playing ? <Pause size={14} /> : <Play size={14} />}
+                <span>{playing ? (lang === 'zh-Hant' ? '暫停' : 'Pause') : lang === 'zh-Hant' ? '播放回合動畫' : 'Play'}</span>
+              </button>
+              <button
+                type="button"
+                className="capstone-pb-btn"
+                disabled={turnIdx >= activeBossRes.logs.length - 1}
+                onClick={() => {
+                  setPlaying(false);
+                  setTurnIdx((i) => Math.min(activeBossRes.logs.length - 1, i + 1));
+                  setPulseKey((k) => k + 1);
+                }}
+              >
+                <ChevronRight size={15} />
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={Math.max(0, activeBossRes.logs.length - 1)}
+                value={turnIdx}
+                onChange={(e) => {
+                  setPlaying(false);
+                  setTurnIdx(Number(e.target.value));
+                  setPulseKey((k) => k + 1);
+                }}
+                aria-label="Combat turn scrubber"
+              />
+              <span className="mono capstone-turn-readout">
+                T{currentLog?.turn ?? 0}/{activeBossRes.logs.length}
+              </span>
+            </div>
+
+            {currentLog && (
+              <div className={`capstone-turn-note ${currentLog.move === 'FAULT' ? 'err' : ''}`}>
+                <strong className="mono">TURN {currentLog.turn} · {currentLog.move}</strong>
+                <span>{t(currentLog.note, lang)}</span>
+              </div>
+            )}
+
+            <div className="capstone-card">
+              <div className="capstone-card-head">
+                <span className="mono">
+                  {lang === 'zh-Hant' ? '決策分支即時亮燈（同步播放回合）' : 'LIVE FLOWCHART TRACE'}
+                </span>
+              </div>
+              <FlowchartCanvas
+                nodes={project.nodes}
+                defaultAction={project.defaultAction}
+                lang={lang}
+                activeNodeId={currentLog?.matchedNodeId ?? null}
+                compact
+              />
+            </div>
+          </section>
+
+          <section className="capstone-right-pane">
+            <div className="capstone-card capstone-ref-card">
+              <div className="capstone-card-head">
+                <span className="mono">{t(activeBossRes.boss.name, lang)}</span>
+                <span className={`capstone-result-badge mono ${activeBossRes.won ? 'won' : 'lost'}`}>
+                  {activeBossRes.won
+                    ? lang === 'zh-Hant' ? `擊破 (${activeBossRes.turnsUsed} 回合)` : `WIN (${activeBossRes.turnsUsed}T)`
+                    : lang === 'zh-Hant' ? '挑戰未過關' : 'DEFEATED'}
+                </span>
+              </div>
+              <p className="capstone-boss-sub">{t(activeBossRes.boss.summary, lang)}</p>
+              <div className="capstone-moves-grid">
+                {MOVE_OPTIONS.map((mv) => (
+                  <div key={mv} className="capstone-move-chip">
+                    <strong className="mono" style={{ color: CAPSTONE_MOVE_INFO[mv].color }}>{mv}</strong>
+                    <span>{t(CAPSTONE_MOVE_INFO[mv].desc, lang)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <CodeTerminal
+              value={project.code}
+              starterCode={compileFlowchartToJava(project.nodes, project.defaultAction)}
+              lang={lang}
+              onChange={(next) => updateProject({ code: next })}
+            />
+
+            {report.syntaxError && (
+              <div className="deck-feedback danger">
+                <span>Line {report.syntaxError.line}: {report.syntaxError.message}</span>
+              </div>
+            )}
+
+            <div className="capstone-arena-ctas">
+              <button
+                type="button"
+                className="tac-btn primary deck-primary-cta"
+                onClick={() => {
+                  sound.deploy();
+                  setTurnIdx(0);
+                  setPulseKey((k) => k + 1);
+                  setPlaying(true);
+                }}
+              >
+                <Zap size={15} />
+                <span>{lang === 'zh-Hant' ? '重播 3 關 BOSS 實戰動畫' : 'REPLAY BOSS SIMULATION'}</span>
+              </button>
+              <div className="capstone-secondary-row">
+                <button type="button" className="tac-btn ghost" onClick={handleRegenerateJava}>
+                  <RotateCcw size={13} />
+                  <span>{lang === 'zh-Hant' ? '從流程圖重產 Java' : 'Sync from Flowchart'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="tac-btn lime"
+                  onClick={() => {
+                    sound.click();
+                    setShareOpen(true);
+                  }}
+                >
+                  <Share2 size={13} />
+                  <span>{lang === 'zh-Hant' ? '產生展示網址 + QR' : 'Share Showcase URL'}</span>
+                </button>
+              </div>
+            </div>
+          </section>
+        </main>
+      )}
+
+      {/* Share Showcase Modal */}
+      {shareOpen && (
+        <div className="modal-backdrop" onClick={() => setShareOpen(false)}>
+          <section
+            className="join-modal capstone-share-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Share Capstone Showcase"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="join-modal-head">
+              <div>
+                <span className="join-eyebrow">ONLINE SHOWCASE // ?showcase=</span>
+                <h2>{project.mechName} · {project.author}</h2>
+              </div>
+              <button type="button" className="join-close-btn" onClick={() => setShareOpen(false)} aria-label="Close">
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="capstone-share-summary">
+              <div className="capstone-rank-box mono">
+                <span>RANK</span>
+                <strong>{report.rank}</strong>
+              </div>
+              <div>
+                <div className="mono" style={{ fontSize: 14, color: '#f0f6ff', fontWeight: 700 }}>
+                  {report.totalScore} / 1000 PTS · {report.bossesCleared}/3 BOSSES
+                </div>
+                <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#94b3cc' }}>
+                  {lang === 'zh-Hant'
+                    ? '此網址已內含你的流程圖、Java 程式碼與實戰成績，免登入任何人打開都能看！'
+                    : 'Your flowchart, Java code, and combat simulation are encoded in this shareable link!'}
+                </p>
+              </div>
+            </div>
+
+            {qrDataUrl && (
+              <div className="capstone-qr-box">
+                <img src={qrDataUrl} alt="Showcase QR Code" width={170} height={170} />
+              </div>
+            )}
+
+            <div className="capstone-url-row">
+              <input
+                type="text"
+                readOnly
+                value={showcaseUrl}
+                onFocus={(e) => e.currentTarget.select()}
+                aria-label="Shareable showcase URL"
+              />
+              <button type="button" className="tac-btn primary" onClick={handleCopyShowcase}>
+                {copiedUrl ? <Check size={14} /> : <Copy size={14} />}
+                <span>{copiedUrl ? (lang === 'zh-Hant' ? '已複製' : 'Copied') : lang === 'zh-Hant' ? '複製' : 'Copy'}</span>
+              </button>
+            </div>
+
+            <div className="join-actions">
+              <button
+                type="button"
+                className="join-btn primary"
+                onClick={() => {
+                  sound.click();
+                  setShareOpen(false);
+                  onPreviewShowcase(project);
+                }}
+              >
+                <Eye size={14} />
+                <span>{lang === 'zh-Hant' ? '立即預覽線上展示頁 →' : 'Open Showcase Page →'}</span>
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+};

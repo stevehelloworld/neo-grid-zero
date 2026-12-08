@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Lock, Play } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Lock, Play, Swords } from 'lucide-react';
 import { sound } from '../engine/audio/synth';
 import { Lang, t, UI_COPY } from '../engine/i18n/text';
 import { ACT_META, CAMPAIGN_CHAPTERS } from '../game/campaignData';
@@ -11,6 +11,7 @@ export interface WorldMapProps {
   guideRequestSeq: number;
   onMarkWelcomeSeen: () => void;
   onDeployChapter: (chapterId: number) => void;
+  onOpenCapstone?: () => void;
 }
 
 export const WorldMap: React.FC<WorldMapProps> = ({
@@ -18,6 +19,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({
   guideRequestSeq,
   onMarkWelcomeSeen,
   onDeployChapter,
+  onOpenCapstone,
 }) => {
   const playableChapters = useMemo(
     () => CAMPAIGN_CHAPTERS.filter((c) => c.playable),
@@ -134,6 +136,20 @@ export const WorldMap: React.FC<WorldMapProps> = ({
           <Lock size={12} />
           <span>Act IV–V (10–15)</span>
         </button>
+
+        {onOpenCapstone && (
+          <button
+            type="button"
+            className="world-corner-pill capstone"
+            onClick={() => {
+              sound.deploy();
+              onOpenCapstone();
+            }}
+          >
+            <Swords size={12} />
+            <span>{lang === 'zh-Hant' ? '期末專題工坊（流程圖 + 線上展示）' : 'Capstone Lab (Flowchart + Showcase)'}</span>
+          </button>
+        )}
 
         <div className="world-corner-pill mono">
           {clearedCount} / {visibleChapters.length}{' '}

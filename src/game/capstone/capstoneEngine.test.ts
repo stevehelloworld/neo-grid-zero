@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildShowcaseUrl,
+  CAPSTONE_BOSSES,
+  compileFlowchartToJava,
+  createDefaultCapstoneProject,
+  decodeShowcasePayload,
+  encodeShowcasePayload,
+  evaluateCapstoneAllBosses,
+  matchFlowchartNode,
+  simulateCapstoneBoss,
+} from './capstoneEngine';
+
+describe('Capstone engine, flowchart compiler & showcase codec', () => {
+  it('compiles flowchart rules into valid Ch.01-07 Java that clears Tier 1 & Tier 2 and computes rank', () => {
+    const proj = createDefaultCapstoneProject('zh-Hant');
+    const code = compileFlowchartToJava(proj.nodes, proj.defaultAction);
+    const report = evaluateCapstoneAllBosses(code, proj.nodes);
+
+    expect(report.ok).toBe(true);
+    expect(report.syntaxError).toBeUndefined();
+    expect(report.results[0].won).toBe(true);
+    expect(report.results[1].won).toBe(true);
+    expect(report.bossesCleared).toBeGreaterThanOrEqual(2);
+    expect(report.totalScore).toBeGreaterThan(400);
+
+    // Check branch tracing helper
+    expect(matchFlowchartNode(proj.nodes, { hp: 80, bossHp: 25, energy: 50, turn: 2 })).toBe('r1');
+    expect(matchFlowchartNode(proj.nodes, { hp: 80, bossHp: 100, energy: 30, turn: 3 })).toBe('r2');
+    expect(matchFlowchartNode(proj.nodes, { hp: 30, bossHp: 100, energy: 20, turn: 2 })).toBe('r3');
+    expect(matchFlowchartNode(proj.nodes, { hp: 90, bossHp: 100, energy: 20, turn: 2 })).toBe('default');
+  });
+
+  it('penalizes OVERDRIVE when energy < 40 and captures syntax errors safely', () => {
+    const spamOverdrive = `static String decideMove(int hp, int bossHp, int energy, int turn) { return "OVERDRIVE"; }`;
+    const res = simulateCapstoneBoss(spamOverdrive, CAPSTONE_BOSSES[0]);
+    expect(res.logs[0].move).toBe('OVERDRIVE');
+    expect(res.logs[0].playerDmg).toBe(5);
+    expect(res.won).toBe(false);
+
+    const brokenCode = `static String decideMove(int hp, int bossHp, int energy, int turn) { return 123; }`;
+    const brokenReport = evaluateCapstoneAllBosses(brokenCode);
+    expect(brokenReport.ok).toBe(false);
+    expect(brokenReport.syntaxError).toBeDefined();
+  });
+
+  it('round-trips Traditional Chinese capstone projects cleanly through shareable showcase URLs', () => {
+    const orig = createDefaultCapstoneProject('zh-Hant');
+    orig.mechName = '蒼穹一號-ALPHA';
+    orig.author = '林小安 302';
+    orig.pitch = '第3回合盾抗＋殘血超載斬殺';
+    orig.accent = 'lime';
+
+    const encoded = encodeShowcasePayload(orig);
+    expect(encoded.length).toBeGreaterThan(20);
+    expect(encoded).not.toMatch(/[+/=]/);
+
+    const url = buildShowcaseUrl(orig, 'https://stevehelloworld.github.io', '/neo-grid-zero/');
+    expect(url).toContain('?showcase=');
+
+    const decoded = decodeShowcasePayload(encoded);
+    expect(decoded).not.toBeNull();
+    expect(decoded?.mechName).toBe('蒼穹一號-ALPHA');
+    expect(decoded?.author).toBe('林小安 302');
+    expect(decoded?.pitch).toBe('第3回合盾抗＋殘血超載斬殺');
+    expect(decoded?.accent).toBe('lime');
+    expect(decoded?.nodes).toHaveLength(orig.nodes.length);
+    expect(decoded?.code).toBe(orig.code);
+
+    expect(decodeShowcasePayload('not-valid-base64!!!')).toBeNull();
+  });
+});

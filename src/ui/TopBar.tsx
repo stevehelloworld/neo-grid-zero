@@ -8,6 +8,7 @@ import {
   MonitorPlay,
   Radio,
   Sliders,
+  Swords,
   Users,
   Volume2,
   VolumeX,
@@ -42,6 +43,7 @@ export interface TopBarProps {
   projectorMode?: boolean;
   onOpenJoin?: () => void;
   onEnterTeacherMode?: () => void;
+  onOpenCapstone?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -63,6 +65,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   projectorMode = false,
   onOpenJoin,
   onEnterTeacherMode,
+  onOpenCapstone,
 }) => {
   const activeChapter = activeChapterId
     ? CAMPAIGN_CHAPTERS.find((c) => c.id === activeChapterId)
@@ -200,6 +203,21 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
         </button>
+
+        {!activeChapter && onOpenCapstone && (
+          <button
+            type="button"
+            className="hud-btn hud-capstone-btn"
+            onClick={() => {
+              sound.click();
+              onOpenCapstone();
+            }}
+            title={t({ en: 'Open Ch.01–07 Flowchart & Mecha Capstone Studio', zh: '開啟期末流程圖與機甲戰術工坊' }, lang)}
+          >
+            <Swords size={13} />
+            <span>{t({ en: 'Capstone', zh: '期末工坊' }, lang)}</span>
+          </button>
+        )}
 
         {onOpenJoin && (
           <button

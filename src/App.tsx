@@ -14,6 +14,12 @@ import { CAMPAIGN_CHAPTERS } from './game/campaignData';
 import { ReactorWaveSpec } from './game/chapters/ch01Reactor';
 import { MarketChaosWave } from './game/chapters/ch02Market';
 import {
+  CapstoneProject,
+  decodeShowcasePayload,
+  loadCapstoneProject,
+  saveCapstoneProject,
+} from './game/capstone/capstoneEngine';
+import {
   CampaignState,
   ChapterProgress,
   createInitialState,
@@ -39,6 +45,8 @@ const Ch07Mission = lazy(() => import('./ui/missions/Ch07Mission').then((m) => (
 const Ch08Mission = lazy(() => import('./ui/missions/Ch08Mission').then((m) => ({ default: m.Ch08Mission })));
 const Ch09Mission = lazy(() => import('./ui/missions/Ch09Mission').then((m) => ({ default: m.Ch09Mission })));
 const TeacherStudio = lazy(() => import('./ui/teacher/TeacherStudio').then((m) => ({ default: m.TeacherStudio })));
+const CapstoneStudio = lazy(() => import('./ui/capstone/CapstoneStudio').then((m) => ({ default: m.CapstoneStudio })));
+const CapstoneShowcase = lazy(() => import('./ui/capstone/CapstoneShowcase').then((m) => ({ default: m.CapstoneShowcase })));
 
 const STUDENT_PROFILE_KEY = 'neo-grid-student-profile';
 const TEACHER_ROOM_KEY = 'neo-grid-teacher-room';
@@ -110,12 +118,14 @@ function resolveTeacherRoomCode(urlRoom: string): string {
 
 function parseInitialParams() {
   if (typeof window === 'undefined') {
-    return { role: 'student' as const, urlRoom: '' };
+    return { role: 'student' as const, urlRoom: '', initialShowcase: null as CapstoneProject | null };
   }
   const params = new URLSearchParams(window.location.search);
   const role = params.get('role') === 'teacher' ? ('teacher' as const) : ('student' as const);
   const urlRoom = normalizeRoomCode(params.get('room') ?? '');
-  return { role, urlRoom };
+  const rawShowcase = params.get('showcase') ?? '';
+  const initialShowcase = rawShowcase ? decodeShowcasePayload(rawShowcase) : null;
+  return { role, urlRoom, initialShowcase };
 }
 
 export const App: React.FC = () => {
@@ -124,6 +134,15 @@ export const App: React.FC = () => {
 
   const [role, setRole] = useState<'student' | 'teacher'>(initialParams.current.role);
   const [state, setState] = useState<CampaignState>(() => loadCampaignState());
+  const [activeView, setActiveView] = useState<'campaign' | 'capstone' | 'showcase'>(() =>
+    initialParams.current.initialShowcase ? 'showcase' : 'campaign',
+  );
+  const [capstoneProject, setCapstoneProject] = useState<CapstoneProject>(() =>
+    loadCapstoneProject(loadCampaignState().lang),
+  );
+  const [showcaseProject, setShowcaseProject] = useState<CapstoneProject | null>(
+    () => initialParams.current.initialShowcase,
+  );
   const [activeChapterId, setActiveChapterId] = useState<number | null>(null);
   const [activePhase, setActivePhase] = useState<PhaseId>('recon');
   const [muted, setMuted] = useState(() => sound.isMuted());
@@ -188,6 +207,19 @@ export const App: React.FC = () => {
     saveCampaignState(state);
     document.documentElement.lang = state.lang;
   }, [state]);
+
+  useEffect(() => {
+    saveCapstoneProject(capstoneProject);
+  }, [capstoneProject]);
+
+  const clearShowcaseQuery = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.has('showcase')) {
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    }
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -500,6 +532,7 @@ export const App: React.FC = () => {
         }
         onOpenJoin={() => setJoinModalOpen(true)}
         onEnterTeacherMode={enterTeacherMode}
+        onOpenCapstone={isProjector ? undefined : () => setActiveView('capstone')}
       />
 
       {activeChapterId === null && (
@@ -510,6 +543,7 @@ export const App: React.FC = () => {
             setState((p) => (p.seenWelcome ? p : { ...p, seenWelcome: true }))
           }
           onDeployChapter={(id) => openChapter(id)}
+          onOpenCapstone={isProjector ? undefined : () => setActiveView('capstone')}
         />
       )}
 
@@ -667,6 +701,49 @@ export const App: React.FC = () => {
           }}
           projectorContent={renderMissionStage(true)}
         />
+        </Suspense>
+      ) : activeView === 'showcase' && showcaseProject ? (
+        <Suspense fallback={<div className="loading-stage mono">LOADING SHOWCASE…</div>}>
+          <CapstoneShowcase
+            project={showcaseProject}
+            lang={state.lang}
+            onToggleLang={() =>
+              setState((p) => ({ ...p, lang: p.lang === 'en' ? 'zh-Hant' : 'en' }))
+            }
+            onForkToStudio={(src) => {
+              const forked: CapstoneProject = {
+                ...src,
+                mechName: `${src.mechName}-FORK`.slice(0, 24),
+                updatedAt: Date.now(),
+              };
+              setCapstoneProject(forked);
+              clearShowcaseQuery();
+              setShowcaseProject(null);
+              setActiveView('capstone');
+            }}
+            onGoToMap={() => {
+              clearShowcaseQuery();
+              setShowcaseProject(null);
+              setActiveView('campaign');
+              setActiveChapterId(null);
+            }}
+          />
+        </Suspense>
+      ) : activeView === 'capstone' ? (
+        <Suspense fallback={<div className="loading-stage mono">LOADING CAPSTONE STUDIO…</div>}>
+          <CapstoneStudio
+            project={capstoneProject}
+            onChangeProject={setCapstoneProject}
+            onBackToMap={() => setActiveView('campaign')}
+            onPreviewShowcase={(proj) => {
+              setShowcaseProject(proj);
+              setActiveView('showcase');
+            }}
+            lang={state.lang}
+            onToggleLang={() =>
+              setState((p) => ({ ...p, lang: p.lang === 'en' ? 'zh-Hant' : 'en' }))
+            }
+          />
         </Suspense>
       ) : (
         renderMissionStage(false)
