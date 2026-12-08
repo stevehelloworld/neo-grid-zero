@@ -5045,27 +5045,30 @@ p {
 }
 
 .capstone-log-scroll {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: block;
   max-height: 270px;
   overflow-y: auto;
-  padding-right: 3px;
+  overflow-x: hidden;
+  padding-right: 4px;
 }
 
 .capstone-log-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  display: block;
   width: 100%;
+  max-width: 100%;
+  margin: 0;
   text-align: left;
-  padding: 7px 9px;
+  padding: 7px 10px;
   border-radius: 8px;
   border: 1px solid rgba(148, 179, 204, 0.18);
   background: #07101f;
   color: #dbeafe;
   cursor: pointer;
   transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.capstone-log-row + .capstone-log-row {
+  margin-top: 6px;
 }
 
 .capstone-log-row:hover {
@@ -5099,6 +5102,8 @@ p {
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
+  width: 100%;
+  min-width: 0;
 }
 
 .capstone-log-left {
@@ -5181,6 +5186,9 @@ p {
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
+  width: 100%;
+  min-width: 0;
+  margin-top: 4px;
   font-size: 11px;
   color: #94b3cc;
 }
