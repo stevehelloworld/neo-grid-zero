@@ -484,6 +484,69 @@ export function evaluateCapstoneAllBosses(
   };
 }
 
+export function predictBossNextAttack(
+  boss: BossTierSpec,
+  nextTurn: number,
+  currentBossHp: number,
+): { dmg: number; heavy: boolean; enraged: boolean } {
+  const heavy = Boolean(boss.heavyEvery && nextTurn % boss.heavyEvery === 0);
+  const enraged = Boolean(boss.enrageHp && currentBossHp <= boss.enrageHp);
+  const dmg =
+    (heavy && boss.heavyDmg ? boss.heavyDmg : boss.baseDmg) +
+    (enraged && boss.enrageBonus ? boss.enrageBonus : 0);
+  return { dmg, heavy, enraged };
+}
+
+export function diagnoseBattleResult(result: CapstoneBossResult, lang: Lang): string {
+  if (result.error) {
+    return lang === 'zh-Hant'
+      ? `第 ${result.error.line} 行語法／執行錯誤：${result.error.message}`
+      : `Line ${result.error.line} error: ${result.error.message}`;
+  }
+
+  if (result.won) {
+    return lang === 'zh-Hant'
+      ? `第 ${result.turnsUsed} 回合擊破！剩餘 ${result.finalHp} HP，總輸出 ${result.totalDamageDealt} 點`
+      : `Cleared in ${result.turnsUsed} turns! ${result.finalHp} HP left, ${result.totalDamageDealt} total DMG.`;
+  }
+
+  if (result.finalHp <= 0) {
+    const heavyThreshold = (result.boss.heavyDmg ?? 999) * 0.5;
+    const unshieldedHeavies = result.logs.filter(
+      (l) => l.heavyIncoming && l.bossDmg >= heavyThreshold,
+    );
+    const overheats = result.logs.filter((l) => l.move === 'OVERDRIVE' && l.playerDmg <= 5);
+    const lastLog = result.logs[result.logs.length - 1];
+
+    if (unshieldedHeavies.length > 0) {
+      const heavyTotal = unshieldedHeavies.reduce((acc, l) => acc + l.bossDmg, 0);
+      return lang === 'zh-Hant'
+        ? `第 ${result.turnsUsed} 回合陣亡：有 ${unshieldedHeavies.length} 次重砲未用 SHIELD 格擋（重砲累計傷害 ${heavyTotal}）`
+        : `Defeated T${result.turnsUsed}: ${unshieldedHeavies.length} unshielded heavy blast(s) (${heavyTotal} DMG) — add SHIELD on turn % ${result.boss.heavyEvery} == 0.`;
+    }
+
+    if (overheats.length > 0) {
+      return lang === 'zh-Hant'
+        ? `第 ${result.turnsUsed} 回合陣亡：觸發 ${overheats.length} 次能量不足過熱（OVERDRIVE 需 energy >= 40）`
+        : `Defeated T${result.turnsUsed}: ${overheats.length} OVERDRIVE overheat(s) (requires energy >= 40).`;
+    }
+
+    if (lastLog?.enraged) {
+      return lang === 'zh-Hant'
+        ? `第 ${result.turnsUsed} 回合於狂暴階段陣亡（Boss 僅剩 ${result.finalBossHp} HP），建議提早補血或搶爆發`
+        : `Defeated T${result.turnsUsed} during Boss enrage (${result.finalBossHp} Boss HP left) — raise CHARGE threshold or burst earlier.`;
+    }
+
+    return lang === 'zh-Hant'
+      ? `第 ${result.turnsUsed} 回合陣亡（Boss 尚餘 ${result.finalBossHp} HP），建議檢查補血線與控能節奏`
+      : `Defeated T${result.turnsUsed} with ${result.finalBossHp} Boss HP left — tune healing threshold and energy pacing.`;
+  }
+
+  return lang === 'zh-Hant'
+    ? `超過 ${result.boss.maxTurns} 回合上限：Boss 尚餘 ${result.finalBossHp} HP，建議增加 OVERDRIVE 輸出頻率`
+    : `Timed out after ${result.boss.maxTurns} turns (${result.finalBossHp} Boss HP left) — add more OVERDRIVE bursts.`;
+}
+
 interface CompactProjectV1 {
   v: 1;
   m: string;

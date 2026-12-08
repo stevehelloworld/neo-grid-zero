@@ -18,6 +18,7 @@ import {
   evaluateCapstoneAllBosses,
 } from '../../game/capstone/capstoneEngine';
 import { CodeTerminal } from '../CodeTerminal';
+import { BattleLogPanel, BossStrategyCard } from './BattleInspector';
 import { CapstoneArenaCanvas } from './CapstoneArenaCanvas';
 import { FlowchartCanvas } from './FlowchartCanvas';
 
@@ -43,8 +44,11 @@ export const CapstoneShowcase: React.FC<CapstoneShowcaseProps> = ({
   const [tierIdx, setTierIdx] = useState(() => (report.results[2]?.won ? 2 : 1));
   const [turnIdx, setTurnIdx] = useState(0);
   const [playing, setPlaying] = useState(true);
+  const [speed, setSpeed] = useState<0.5 | 1 | 2>(1);
   const [pulseKey, setPulseKey] = useState(0);
   const [copied, setCopied] = useState(false);
+
+  const turnDurationMs = speed === 0.5 ? 2100 : speed === 2 ? 680 : 1250;
 
   const activeRes = report.results[tierIdx] ?? report.results[0];
   const currentLog = activeRes.logs[turnIdx] ?? activeRes.logs[activeRes.logs.length - 1] ?? null;
@@ -63,9 +67,9 @@ export const CapstoneShowcase: React.FC<CapstoneShowcaseProps> = ({
     const tid = window.setTimeout(() => {
       setTurnIdx((i) => Math.min(activeRes.logs.length - 1, i + 1));
       setPulseKey((k) => k + 1);
-    }, 700);
+    }, turnDurationMs);
     return () => window.clearTimeout(tid);
-  }, [playing, turnIdx, activeRes.logs.length]);
+  }, [playing, turnIdx, activeRes.logs.length, turnDurationMs]);
 
   const showcaseUrl = useMemo(() => buildShowcaseUrl(project), [project]);
 
@@ -193,6 +197,8 @@ export const CapstoneShowcase: React.FC<CapstoneShowcaseProps> = ({
             turnLog={currentLog}
             won={activeRes.won && turnIdx >= activeRes.logs.length - 1}
             pulseKey={pulseKey}
+            turnDurationMs={turnDurationMs}
+            playing={playing}
             lang={lang}
           />
 
@@ -204,6 +210,7 @@ export const CapstoneShowcase: React.FC<CapstoneShowcaseProps> = ({
               onClick={() => {
                 setPlaying(false);
                 setTurnIdx((i) => Math.max(0, i - 1));
+                setPulseKey((k) => k + 1);
               }}
             >
               <ChevronLeft size={15} />
@@ -212,9 +219,13 @@ export const CapstoneShowcase: React.FC<CapstoneShowcaseProps> = ({
               type="button"
               className="capstone-pb-btn primary"
               onClick={() => {
-                if (turnIdx >= activeRes.logs.length - 1) setTurnIdx(0);
-                setPlaying((p) => !p);
-                setPulseKey((k) => k + 1);
+                if (playing) {
+                  setPlaying(false);
+                } else {
+                  if (turnIdx >= activeRes.logs.length - 1) setTurnIdx(0);
+                  setPlaying(true);
+                  setPulseKey((k) => k + 1);
+                }
               }}
             >
               {playing ? <Pause size={14} /> : <Play size={14} />}
@@ -227,9 +238,21 @@ export const CapstoneShowcase: React.FC<CapstoneShowcaseProps> = ({
               onClick={() => {
                 setPlaying(false);
                 setTurnIdx((i) => Math.min(activeRes.logs.length - 1, i + 1));
+                setPulseKey((k) => k + 1);
               }}
             >
               <ChevronRight size={15} />
+            </button>
+            <button
+              type="button"
+              className="capstone-pb-btn capstone-speed-btn mono"
+              onClick={() => {
+                sound.click();
+                setSpeed((s) => (s === 1 ? 2 : s === 2 ? 0.5 : 1));
+              }}
+              title={lang === 'zh-Hant' ? '切換播放倍速' : 'Cycle playback speed'}
+            >
+              {speed}x
             </button>
             <input
               type="range"
@@ -239,6 +262,7 @@ export const CapstoneShowcase: React.FC<CapstoneShowcaseProps> = ({
               onChange={(e) => {
                 setPlaying(false);
                 setTurnIdx(Number(e.target.value));
+                setPulseKey((k) => k + 1);
               }}
               aria-label="Showcase playback turn"
             />
@@ -246,13 +270,34 @@ export const CapstoneShowcase: React.FC<CapstoneShowcaseProps> = ({
               T{currentLog?.turn ?? 0}/{activeRes.logs.length}
             </span>
           </div>
+        </section>
 
-          {currentLog && (
-            <div className="capstone-turn-note">
-              <strong className="mono">TURN {currentLog.turn} · {currentLog.move}</strong>
-              <span>{t(currentLog.note, lang)}</span>
-            </div>
-          )}
+        <section className="showcase-detail-grid">
+          <BossStrategyCard
+            boss={activeRes.boss}
+            activeResult={activeRes}
+            currentTurn={currentLog?.turn ?? 1}
+            onSelectTurn={(idx) => {
+              sound.click();
+              setPlaying(false);
+              setTurnIdx(idx);
+              setPulseKey((k) => k + 1);
+            }}
+            lang={lang}
+            compact
+          />
+          <BattleLogPanel
+            result={activeRes}
+            nodes={project.nodes}
+            turnIdx={turnIdx}
+            onSelectTurn={(idx) => {
+              sound.click();
+              setPlaying(false);
+              setTurnIdx(idx);
+              setPulseKey((k) => k + 1);
+            }}
+            lang={lang}
+          />
         </section>
 
         {/* Side-by-Side Flowchart + Java Code */}

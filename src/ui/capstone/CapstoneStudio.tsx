@@ -40,6 +40,7 @@ import {
   FlowRuleNode,
 } from '../../game/capstone/capstoneEngine';
 import { CodeTerminal } from '../CodeTerminal';
+import { BattleLogPanel, BossStrategyCard } from './BattleInspector';
 import { CapstoneArenaCanvas } from './CapstoneArenaCanvas';
 import { FlowchartCanvas } from './FlowchartCanvas';
 
@@ -84,11 +85,14 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
   const [tierIdx, setTierIdx] = useState(1); // Default show Tier 2 Pulse Titan
   const [turnIdx, setTurnIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState<0.5 | 1 | 2>(1);
   const [pulseKey, setPulseKey] = useState(0);
   const [shareOpen, setShareOpen] = useState(false);
   const [briefOpen, setBriefOpen] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [copiedUrl, setCopiedUrl] = useState(false);
+
+  const turnDurationMs = speed === 0.5 ? 2100 : speed === 2 ? 680 : 1250;
 
   useEffect(() => {
     if (!shareOpen && !briefOpen) return;
@@ -125,9 +129,9 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
     const tid = window.setTimeout(() => {
       setTurnIdx((i) => Math.min(activeBossRes.logs.length - 1, i + 1));
       setPulseKey((k) => k + 1);
-    }, 650);
+    }, turnDurationMs);
     return () => window.clearTimeout(tid);
-  }, [playing, turnIdx, activeBossRes.logs.length]);
+  }, [playing, turnIdx, activeBossRes.logs.length, turnDurationMs]);
 
   const showcaseUrl = useMemo(() => buildShowcaseUrl(project), [project]);
 
@@ -677,6 +681,8 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
               turnLog={currentLog}
               won={activeBossRes.won && turnIdx >= activeBossRes.logs.length - 1}
               pulseKey={pulseKey}
+              turnDurationMs={turnDurationMs}
+              playing={playing}
               lang={lang}
             />
 
@@ -697,9 +703,13 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
                 type="button"
                 className="capstone-pb-btn primary"
                 onClick={() => {
-                  if (turnIdx >= activeBossRes.logs.length - 1) setTurnIdx(0);
-                  setPlaying((p) => !p);
-                  setPulseKey((k) => k + 1);
+                  if (playing) {
+                    setPlaying(false);
+                  } else {
+                    if (turnIdx >= activeBossRes.logs.length - 1) setTurnIdx(0);
+                    setPlaying(true);
+                    setPulseKey((k) => k + 1);
+                  }
                 }}
               >
                 {playing ? <Pause size={14} /> : <Play size={14} />}
@@ -716,6 +726,17 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
                 }}
               >
                 <ChevronRight size={15} />
+              </button>
+              <button
+                type="button"
+                className="capstone-pb-btn capstone-speed-btn mono"
+                onClick={() => {
+                  sound.click();
+                  setSpeed((s) => (s === 1 ? 2 : s === 2 ? 0.5 : 1));
+                }}
+                title={lang === 'zh-Hant' ? '切換播放倍速' : 'Cycle playback speed'}
+              >
+                {speed}x
               </button>
               <input
                 type="range"
@@ -734,12 +755,18 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
               </span>
             </div>
 
-            {currentLog && (
-              <div className={`capstone-turn-note ${currentLog.move === 'FAULT' ? 'err' : ''}`}>
-                <strong className="mono">TURN {currentLog.turn} · {currentLog.move}</strong>
-                <span>{t(currentLog.note, lang)}</span>
-              </div>
-            )}
+            <BattleLogPanel
+              result={activeBossRes}
+              nodes={project.nodes}
+              turnIdx={turnIdx}
+              onSelectTurn={(idx) => {
+                sound.click();
+                setPlaying(false);
+                setTurnIdx(idx);
+                setPulseKey((k) => k + 1);
+              }}
+              lang={lang}
+            />
 
             <div className="capstone-card">
               <div className="capstone-card-head">
@@ -758,25 +785,19 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
           </section>
 
           <section className="capstone-right-pane">
-            <div className="capstone-card capstone-ref-card">
-              <div className="capstone-card-head">
-                <span className="mono">{t(activeBossRes.boss.name, lang)}</span>
-                <span className={`capstone-result-badge mono ${activeBossRes.won ? 'won' : 'lost'}`}>
-                  {activeBossRes.won
-                    ? lang === 'zh-Hant' ? `擊破 (${activeBossRes.turnsUsed} 回合)` : `WIN (${activeBossRes.turnsUsed}T)`
-                    : lang === 'zh-Hant' ? '挑戰未過關' : 'DEFEATED'}
-                </span>
-              </div>
-              <p className="capstone-boss-sub">{t(activeBossRes.boss.summary, lang)}</p>
-              <div className="capstone-moves-grid">
-                {MOVE_OPTIONS.map((mv) => (
-                  <div key={mv} className="capstone-move-chip">
-                    <strong className="mono" style={{ color: CAPSTONE_MOVE_INFO[mv].color }}>{mv}</strong>
-                    <span>{t(CAPSTONE_MOVE_INFO[mv].desc, lang)}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <BossStrategyCard
+              boss={activeBossRes.boss}
+              activeResult={activeBossRes}
+              currentTurn={currentLog?.turn ?? 1}
+              onSelectTurn={(idx) => {
+                sound.click();
+                setPlaying(false);
+                setTurnIdx(idx);
+                setPulseKey((k) => k + 1);
+              }}
+              lang={lang}
+              showMoves
+            />
 
             <CodeTerminal
               value={project.code}

@@ -5,11 +5,13 @@ import {
   createDefaultCapstoneProject,
   createSampleGalleryProjects,
   decodeShowcasePayload,
+  diagnoseBattleResult,
   encodeShowcasePayload,
   evaluateCapstoneAllBosses,
   exportGalleryCsv,
   matchFlowchartNode,
   parseShowcaseBatchInput,
+  predictBossNextAttack,
   simulateCapstoneBoss,
 } from './capstoneEngine';
 
@@ -137,5 +139,58 @@ describe('Capstone engine, flowchart compiler & showcase codec', () => {
     expect(lines[1]).toContain(',S,');
     expect(lines[2]).toContain('BYTE-VANGUARD');
     expect(lines[2]).toContain(',A,');
+  });
+
+  it('predicts boss attacks and diagnoses win, unshielded heavy defeat, and timeout', () => {
+    // Tier 1 steady 18 DMG
+    expect(predictBossNextAttack(CAPSTONE_BOSSES[0], 3, 105)).toEqual({
+      dmg: 18,
+      heavy: false,
+      enraged: false,
+    });
+    // Tier 2 heavy on turn 3 = 50 DMG
+    expect(predictBossNextAttack(CAPSTONE_BOSSES[1], 3, 120)).toEqual({
+      dmg: 50,
+      heavy: true,
+      enraged: false,
+    });
+    // Tier 3 turn 3 enraged (<= 65 HP) = 52 + 6 = 58 DMG
+    expect(predictBossNextAttack(CAPSTONE_BOSSES[2], 3, 60)).toEqual({
+      dmg: 58,
+      heavy: true,
+      enraged: true,
+    });
+
+    // Diagnosis: victory
+    const champ = createSampleGalleryProjects('zh-Hant')[1].project;
+    const winRes = simulateCapstoneBoss(champ.code, CAPSTONE_BOSSES[2], champ.nodes);
+    const winMsg = diagnoseBattleResult(winRes, 'zh-Hant');
+    expect(winMsg).toContain('擊破');
+
+    // Diagnosis: unshielded heavy defeat against Pulse Titan
+    const spamOd = `static String decideMove(int hp, int bossHp, int energy, int turn) {
+      if (hp <= 55) return "CHARGE";
+      if (energy >= 40) return "OVERDRIVE";
+      return "STRIKE";
+    }`;
+    const timeoutOrDefeat = simulateCapstoneBoss(spamOd, CAPSTONE_BOSSES[1]);
+    const diag1 = diagnoseBattleResult(timeoutOrDefeat, 'zh-Hant');
+    expect(diag1).toMatch(/重砲|回合/);
+
+    const pureStrikeT2 = simulateCapstoneBoss(
+      `static String decideMove(int hp, int bossHp, int energy, int turn) { return "STRIKE"; }`,
+      CAPSTONE_BOSSES[1],
+    );
+    expect(diagnoseBattleResult(pureStrikeT2, 'zh-Hant')).toContain('未用 SHIELD 格擋');
+
+    // Diagnosis: turn-limit timeout on Tier 1 with all-shield/heal stalling
+    const stallT1 = simulateCapstoneBoss(
+      `static String decideMove(int hp, int bossHp, int energy, int turn) {
+        if (energy >= 15) return "SHIELD";
+        return "CHARGE";
+      }`,
+      CAPSTONE_BOSSES[0],
+    );
+    expect(diagnoseBattleResult(stallT1, 'zh-Hant')).toContain('回合上限');
   });
 });

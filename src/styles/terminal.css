@@ -4845,6 +4845,366 @@ p {
   }
 }
 
+/* Capstone Overhauled Arena, Boss Strategy & Full Battle Log */
+.capstone-arena-frame .stage-canvas {
+  height: clamp(320px, 44dvh, 430px);
+}
+
+.capstone-speed-btn {
+  min-width: 44px;
+  justify-content: center;
+  color: #fde68a;
+  border-color: rgba(255, 149, 0, 0.35);
+  background: rgba(255, 149, 0, 0.1);
+}
+
+.capstone-strategy-card {
+  gap: 10px;
+}
+
+.capstone-strategy-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.capstone-strategy-title > span:first-child {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f0f6ff;
+}
+
+.capstone-strategy-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #7dd3fc;
+  letter-spacing: 0.04em;
+  margin-bottom: 6px;
+}
+
+.capstone-strategy-rules,
+.capstone-forecast-wrap {
+  background: #060d18;
+  border: 1px solid rgba(148, 179, 204, 0.16);
+  border-radius: 9px;
+  padding: 9px 10px;
+}
+
+.capstone-ai-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.capstone-ai-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: #cbd8ea;
+  line-height: 1.4;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+}
+
+.capstone-ai-list li.is-heavy {
+  border-color: rgba(255, 149, 0, 0.38);
+  background: rgba(255, 149, 0, 0.08);
+}
+
+.capstone-ai-list li.is-enrage {
+  border-color: rgba(255, 42, 95, 0.38);
+  background: rgba(255, 42, 95, 0.08);
+}
+
+.capstone-ai-list code {
+  font-size: 11px;
+  font-weight: 700;
+  color: #b8ff3c;
+  background: rgba(4, 9, 20, 0.85);
+  padding: 1px 6px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.capstone-ai-list li.is-heavy code {
+  color: #fde68a;
+}
+
+.capstone-ai-list li.is-enrage code {
+  color: #fda4af;
+}
+
+.capstone-forecast-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
+  gap: 5px;
+}
+
+.capstone-fc-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 3px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 179, 204, 0.22);
+  background: #0a1426;
+  color: #cbd8ea;
+  font-size: 10.5px;
+  line-height: 1.15;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.capstone-fc-chip.played:not(:disabled) {
+  cursor: pointer;
+}
+
+.capstone-fc-chip.played:not(:disabled):hover {
+  border-color: rgba(0, 240, 255, 0.65);
+  transform: translateY(-1px);
+}
+
+.capstone-fc-chip.future {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.capstone-fc-chip.heavy {
+  border-color: rgba(255, 149, 0, 0.52);
+  background: rgba(255, 149, 0, 0.12);
+  color: #fde68a;
+}
+
+.capstone-fc-chip.enraged:not(.heavy) {
+  border-color: rgba(255, 42, 95, 0.5);
+  color: #fecdd3;
+}
+
+.capstone-fc-chip.shielded {
+  box-shadow: inset 0 -2px 0 #38bdf8;
+}
+
+.capstone-fc-chip.end-win {
+  border-color: rgba(184, 255, 60, 0.65);
+  background: rgba(184, 255, 60, 0.12);
+  color: #d9f99d;
+}
+
+.capstone-fc-chip.end-loss {
+  border-color: rgba(255, 42, 95, 0.72);
+  background: rgba(255, 42, 95, 0.14);
+  color: #fecdd3;
+}
+
+.capstone-fc-chip.active {
+  border-color: #00f0ff;
+  box-shadow: 0 0 0 1px #00f0ff;
+  opacity: 1;
+}
+
+.capstone-fc-turn {
+  font-weight: 700;
+  font-size: 10px;
+}
+
+.capstone-fc-dmg {
+  font-size: 10.5px;
+}
+
+.capstone-diagnosis {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.capstone-diagnosis.won {
+  background: rgba(16, 185, 129, 0.13);
+  border: 1px solid rgba(16, 185, 129, 0.38);
+  color: #a7f3d0;
+}
+
+.capstone-diagnosis.lost {
+  background: rgba(244, 63, 94, 0.13);
+  border: 1px solid rgba(244, 63, 94, 0.42);
+  color: #fecdd3;
+}
+
+.capstone-log-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 270px;
+  overflow-y: auto;
+  padding-right: 3px;
+}
+
+.capstone-log-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  text-align: left;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 179, 204, 0.18);
+  background: #07101f;
+  color: #dbeafe;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.capstone-log-row:hover {
+  border-color: rgba(0, 240, 255, 0.45);
+  background: #0a172c;
+}
+
+.capstone-log-row.active {
+  border-color: #00f0ff;
+  background: rgba(0, 240, 255, 0.12);
+  box-shadow: inset 3px 0 0 #00f0ff;
+}
+
+.capstone-log-row.is-heavy:not(.active) {
+  border-color: rgba(255, 149, 0, 0.34);
+}
+
+.capstone-log-row.is-ko:not(.active) {
+  border-color: rgba(255, 42, 95, 0.45);
+  background: rgba(255, 42, 95, 0.08);
+}
+
+.capstone-log-row.is-win:not(.active) {
+  border-color: rgba(184, 255, 60, 0.42);
+  background: rgba(184, 255, 60, 0.07);
+}
+
+.capstone-log-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.capstone-log-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.capstone-log-turn {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #f0f6ff;
+  min-width: 26px;
+}
+
+.capstone-log-rule {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(148, 179, 204, 0.14);
+  color: #cbd5e1;
+}
+
+.capstone-log-move {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid currentColor;
+  background: rgba(4, 9, 20, 0.7);
+}
+
+.capstone-log-eff {
+  font-size: 12px;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+
+.capstone-log-tags {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.capstone-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.capstone-tag.heavy {
+  background: rgba(255, 149, 0, 0.18);
+  color: #fde68a;
+  border: 1px solid rgba(255, 149, 0, 0.45);
+}
+
+.capstone-tag.enrage {
+  background: rgba(255, 42, 95, 0.18);
+  color: #fecdd3;
+  border: 1px solid rgba(255, 42, 95, 0.45);
+}
+
+.capstone-tag.warn {
+  background: rgba(249, 115, 22, 0.2);
+  color: #fdba74;
+  border: 1px solid rgba(249, 115, 22, 0.45);
+}
+
+.capstone-log-bot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: #94b3cc;
+}
+
+.capstone-log-boss {
+  color: #fda4af;
+}
+
+.capstone-log-stats strong {
+  color: #f0f6ff;
+}
+
+@media (max-width: 640px) {
+  .capstone-arena-frame .stage-canvas {
+    height: 270px;
+  }
+  .capstone-forecast-strip {
+    grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
+  }
+  .capstone-tier-tabs {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media print {
   body {
     background: #ffffff;
