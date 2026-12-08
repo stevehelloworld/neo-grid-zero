@@ -144,6 +144,15 @@ describe('Capstone engine, flowchart compiler & showcase codec', () => {
     expect(lines[1]).toContain(',S,');
     expect(lines[2]).toContain('BYTE-VANGUARD');
     expect(lines[2]).toContain(',A,');
+
+    // Separate import batches and language variants must never collide on entry IDs
+    const batchA = parseShowcaseBatchInput(url1);
+    const batchB = parseShowcaseBatchInput(url2);
+    expect(batchA.entries[0].id).not.toBe(batchB.entries[0].id);
+
+    const enSamples = createSampleGalleryProjects('en');
+    const allIds = new Set([...samples, ...enSamples].map((s) => s.id));
+    expect(allIds.size).toBe(4);
   });
 
   it('predicts boss attacks and diagnoses win, unshielded heavy defeat, and Overclock KO', () => {

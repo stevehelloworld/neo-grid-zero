@@ -894,6 +894,18 @@ export interface TeacherGalleryEntry {
 
 export const TEACHER_GALLERY_STORAGE_KEY = 'neo-grid-teacher-gallery-v1';
 
+export function makeGalleryEntryId(rawPayload: string): string {
+  let h1 = 2166136261;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < rawPayload.length; i++) {
+    const c = rawPayload.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 16777619) >>> 0;
+    h2 = (Math.imul(h2 ^ c, 2246822519) + i) >>> 0;
+  }
+  return `gal-${h1.toString(36)}-${h2.toString(36)}-${rawPayload.length}`;
+}
+
 export function parseShowcaseBatchInput(rawText: string): {
   entries: TeacherGalleryEntry[];
   invalidCount: number;
@@ -927,7 +939,7 @@ export function parseShowcaseBatchInput(rawText: string): {
     }
     seen.add(payload);
     entries.push({
-      id: `gal-${entries.length + 1}-${payload.slice(0, 8)}`,
+      id: makeGalleryEntryId(payload),
       rawPayload: payload,
       project,
     });
@@ -1015,10 +1027,10 @@ export function createSampleGalleryProjects(lang: Lang = 'zh-Hant'): TeacherGall
     updatedAt: Date.now(),
   };
 
-  return [vanguard, champ].map((project, idx) => {
+  return [vanguard, champ].map((project) => {
     const rawPayload = encodeShowcasePayload(project);
     return {
-      id: `sample-${idx + 1}-${rawPayload.slice(0, 8)}`,
+      id: makeGalleryEntryId(rawPayload),
       rawPayload,
       project,
     };
@@ -1082,6 +1094,7 @@ export function loadTeacherGallery(): TeacherGalleryEntry[] {
     const parsed = JSON.parse(raw) as unknown[];
     if (!Array.isArray(parsed)) return [];
     const out: TeacherGalleryEntry[] = [];
+    const seen = new Set<string>();
     for (const item of parsed) {
       if (
         item &&
@@ -1090,13 +1103,12 @@ export function loadTeacherGallery(): TeacherGalleryEntry[] {
         typeof (item as TeacherGalleryEntry).rawPayload === 'string'
       ) {
         const rawPayload = (item as TeacherGalleryEntry).rawPayload;
+        if (seen.has(rawPayload)) continue;
         const decoded = decodeShowcasePayload(rawPayload);
         if (decoded) {
+          seen.add(rawPayload);
           out.push({
-            id:
-              typeof (item as TeacherGalleryEntry).id === 'string'
-                ? (item as TeacherGalleryEntry).id
-                : `gal-${out.length + 1}-${rawPayload.slice(0, 8)}`,
+            id: makeGalleryEntryId(rawPayload),
             rawPayload,
             project: decoded,
           });
