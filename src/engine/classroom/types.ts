@@ -25,7 +25,7 @@ export interface StudentSnapshot {
   online: boolean;
 }
 
-export type TransportStatus = 'connecting' | 'ready' | 'local-only' | 'error';
+export type TransportStatus = 'connecting' | 'reconnecting' | 'ready' | 'local-only' | 'error';
 
 export type ClassroomMessage =
   | {

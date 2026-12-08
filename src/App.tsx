@@ -89,15 +89,18 @@ function saveStudentProfile(profile: SavedStudentProfile) {
 function resolveTeacherRoomCode(urlRoom: string): string {
   if (urlRoom.length >= 4) return urlRoom;
   try {
-    const saved = sessionStorage.getItem(TEACHER_ROOM_KEY);
+    const saved = localStorage.getItem(TEACHER_ROOM_KEY) ?? sessionStorage.getItem(TEACHER_ROOM_KEY);
     if (saved && normalizeRoomCode(saved).length >= 4) {
-      return normalizeRoomCode(saved);
+      const normalized = normalizeRoomCode(saved);
+      localStorage.setItem(TEACHER_ROOM_KEY, normalized);
+      return normalized;
     }
   } catch {
     // ignore
   }
   const fresh = generateRoomCode();
   try {
+    localStorage.setItem(TEACHER_ROOM_KEY, fresh);
     sessionStorage.setItem(TEACHER_ROOM_KEY, fresh);
   } catch {
     // ignore
@@ -327,8 +330,11 @@ export const App: React.FC = () => {
       studentClientRef.current?.destroy();
       studentClientRef.current = null;
       setRemoteLocked(false);
+      setStudentTransport('connecting');
       return;
     }
+
+    setStudentTransport('connecting');
 
     const client = new StudentRoomClient(
       {
@@ -629,6 +635,7 @@ export const App: React.FC = () => {
           onNewRoom={() => {
             const nextCode = generateRoomCode();
             try {
+              localStorage.setItem(TEACHER_ROOM_KEY, nextCode);
               sessionStorage.setItem(TEACHER_ROOM_KEY, nextCode);
             } catch {
               // ignore
@@ -739,6 +746,7 @@ export const App: React.FC = () => {
         lang={state.lang}
         onJoin={handleJoinClass}
         onLeave={handleLeaveClass}
+        onReconnect={() => studentClientRef.current?.reconnectNow()}
         onClose={() => setJoinModalOpen(false)}
       />
 

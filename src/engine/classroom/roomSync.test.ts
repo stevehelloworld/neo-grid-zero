@@ -47,6 +47,7 @@ describe('classroom types & BroadcastChannel sync', () => {
   afterEach(() => {
     MockBroadcastChannel.channels.clear();
     globalThis.BroadcastChannel = origBC;
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -156,5 +157,50 @@ describe('classroom types & BroadcastChannel sync', () => {
     const res7 = runSpotlightDraft(7, 'radar', ch07Bad);
     expect(res7.passed).toBe(false);
     expect(res7.primaryRun.ok).toBe(true);
+  });
+
+  it('tracks connecting -> reconnecting when teacher is absent and auto-handshakes when teacher opens later', () => {
+    vi.useFakeTimers();
+    globalThis.BroadcastChannel = MockBroadcastChannel as unknown as typeof BroadcastChannel;
+
+    const statuses: string[] = [];
+    let latestRoster: StudentSnapshot[] = [];
+
+    const student = new StudentRoomClient(
+      { roomCode: 'LATE', studentId: 'stu-late', name: 'LatePilot' },
+      {
+        onStatusChange: (st) => statuses.push(st),
+        onJump: vi.fn(),
+        onChaos: vi.fn(),
+        onLockChange: vi.fn(),
+      },
+    );
+
+    expect(statuses[0]).toBe('connecting');
+    const state = createInitialState();
+    student.sendHello({ activeChapterId: 2, activePhase: 'recon', campaignState: state });
+
+    // Without a teacher, ACK timeout switches student from connecting -> reconnecting
+    vi.advanceTimersByTime(4600);
+    expect(statuses[statuses.length - 1]).toBe('reconnecting');
+
+    // Now teacher opens the room late; next heartbeat/reconnect hands over student:hello -> teacher:welcome
+    const teacher = new TeacherRoomHost('LATE', {
+      onRosterChange: (list) => {
+        latestRoster = list;
+      },
+    });
+
+    vi.advanceTimersByTime(8000);
+    expect(latestRoster).toHaveLength(1);
+    expect(latestRoster[0].name).toBe('LatePilot');
+    expect(statuses[statuses.length - 1]).toBe('ready');
+
+    // Manual reconnectNow also cleanly re-handshakes
+    student.reconnectNow();
+    expect(statuses[statuses.length - 1]).toBe('ready');
+
+    student.destroy();
+    teacher.destroy();
   });
 });

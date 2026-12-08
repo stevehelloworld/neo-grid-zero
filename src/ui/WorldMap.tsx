@@ -271,7 +271,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({
         subtitle={
           lang === 'zh-Hant'
             ? '都市電網遭程式碼異常入侵。只要跟著步驟寫出正確 Java 邏輯，就能一步步修復這座城市。'
-            : "Aether-9's power grid is corrupted. Fix Java bugs across 7 sectors step by step to restore the city."
+            : "Aether-9's power grid is corrupted. Fix Java bugs across 9 sectors step by step to restore the city."
         }
         steps={
           lang === 'zh-Hant'

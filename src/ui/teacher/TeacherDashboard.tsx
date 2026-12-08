@@ -271,9 +271,11 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                 <Radio size={12} />
                 {transportStatus === 'ready'
                   ? t({ en: 'P2P + Tab Live', zh: '跨裝置 P2P 已就緒' }, lang)
-                  : transportStatus === 'local-only'
-                    ? t({ en: 'Local Tab Sync', zh: '本機多分頁同步' }, lang)
-                    : t({ en: 'Connecting…', zh: '連線建立中…' }, lang)}
+                  : transportStatus === 'reconnecting'
+                    ? t({ en: 'Reconnecting…', zh: '雲端連線恢復中…' }, lang)
+                    : transportStatus === 'local-only'
+                      ? t({ en: 'Local Tab Sync', zh: '本機多分頁同步' }, lang)
+                      : t({ en: 'Connecting…', zh: '連線建立中…' }, lang)}
               </span>
             </div>
           </div>

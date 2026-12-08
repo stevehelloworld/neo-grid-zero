@@ -2251,6 +2251,12 @@ p {
   font-size: 12px;
 }
 
+.hud-btn.hud-room-pill.sync-warn {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.48);
+  color: #fde68a;
+}
+
 .hud-btn.hud-teacher-btn {
   background: rgba(0, 240, 255, 0.12);
   border-color: rgba(0, 240, 255, 0.36);
@@ -2314,10 +2320,18 @@ p {
   color: #d1fae5;
 }
 
-.join-status-box div {
+.join-status-box.warn {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.42);
+  color: #fef3c7;
+}
+
+.join-status-box .join-status-copy {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  flex: 1;
+  min-width: 0;
 }
 
 .join-status-box strong {
@@ -2328,6 +2342,24 @@ p {
 .join-status-box span {
   font-size: 12px;
   color: #a7f3d0;
+}
+
+.join-status-box.warn span {
+  color: #fde68a;
+}
+
+.join-retry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  background: rgba(245, 158, 11, 0.2);
+  color: #fef3c7;
+  font-size: 11.5px;
+  font-weight: 600;
 }
 
 .join-form {
@@ -2565,7 +2597,8 @@ p {
   color: #a7f3d0;
 }
 
-.td-transport-pill.local-only {
+.td-transport-pill.local-only,
+.td-transport-pill.reconnecting {
   background: rgba(245, 158, 11, 0.14);
   border-color: rgba(245, 158, 11, 0.42);
   color: #fde68a;

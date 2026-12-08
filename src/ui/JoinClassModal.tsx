@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { LogOut, Radio, UserCheck, X } from 'lucide-react';
+import { LogOut, Radio, RefreshCw, UserCheck, X } from 'lucide-react';
 import { sound } from '../engine/audio/synth';
 import { normalizeRoomCode, TransportStatus } from '../engine/classroom/types';
 import { Lang, t } from '../engine/i18n/text';
@@ -16,6 +16,7 @@ export interface JoinClassModalProps {
   lang: Lang;
   onJoin: (roomCode: string, studentName: string) => void;
   onLeave: () => void;
+  onReconnect?: () => void;
   onClose: () => void;
 }
 
@@ -27,6 +28,7 @@ export const JoinClassModal: React.FC<JoinClassModalProps> = ({
   lang,
   onJoin,
   onLeave,
+  onReconnect,
   onClose,
 }) => {
   const [roomInput, setRoomInput] = useState(() => normalizeRoomCode(initialRoomCode));
@@ -106,18 +108,39 @@ export const JoinClassModal: React.FC<JoinClassModalProps> = ({
         </div>
 
         {activeSession && (
-          <div className="join-status-box">
+          <div className={`join-status-box ${activeSession.transportStatus === 'ready' ? 'ready' : 'warn'}`}>
             <Radio size={15} />
-            <div>
+            <div className="join-status-copy">
               <strong>
                 {activeSession.roomCode} · {activeSession.name}
               </strong>
               <span>
                 {activeSession.transportStatus === 'ready'
-                  ? t({ en: 'Cross-device P2P sync active', zh: '跨裝置 P2P 即時同步中' }, lang)
-                  : t({ en: 'Browser classroom sync active', zh: '瀏覽器課堂即時同步中' }, lang)}
+                  ? t({ en: 'Connected to Teacher (Live Sync)', zh: '已連上老師（即時同步中）' }, lang)
+                  : activeSession.transportStatus === 'connecting'
+                    ? t({ en: 'Connecting to teacher room…', zh: '正在與老師教室建立連線…' }, lang)
+                    : t(
+                        {
+                          en: 'Waiting for teacher response, auto-reconnecting…',
+                          zh: '尚未收到老師回應，自動重連中（請確認房號與老師端已開啟）',
+                        },
+                        lang,
+                      )}
               </span>
             </div>
+            {activeSession.transportStatus !== 'ready' && onReconnect && (
+              <button
+                type="button"
+                className="join-retry-btn"
+                onClick={() => {
+                  sound.click();
+                  onReconnect();
+                }}
+              >
+                <RefreshCw size={12} />
+                <span>{t({ en: 'Retry', zh: '立即重連' }, lang)}</span>
+              </button>
+            )}
           </div>
         )}
 

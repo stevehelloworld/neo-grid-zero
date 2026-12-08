@@ -204,21 +204,31 @@ export const TopBar: React.FC<TopBarProps> = ({
         {onOpenJoin && (
           <button
             type="button"
-            className={`hud-btn ${joinedRoom ? 'hud-room-pill' : ''}`}
+            className={`hud-btn ${
+              joinedRoom
+                ? `hud-room-pill ${joinedRoom.transportStatus !== 'ready' ? 'sync-warn' : ''}`
+                : ''
+            }`}
             onClick={() => {
               sound.click();
               onOpenJoin();
             }}
             title={
               joinedRoom
-                ? `${joinedRoom.roomCode} · ${joinedRoom.studentName}`
+                ? `${joinedRoom.roomCode} · ${joinedRoom.studentName} (${joinedRoom.transportStatus})`
                 : t({ en: 'Join Teacher Classroom', zh: '輸入代碼加入老師課堂' }, lang)
             }
           >
             {joinedRoom ? <Radio size={13} /> : <Users size={13} />}
             <span>
               {joinedRoom
-                ? `${joinedRoom.roomCode} · ${joinedRoom.studentName}`
+                ? `${joinedRoom.roomCode} · ${joinedRoom.studentName}${
+                    joinedRoom.transportStatus === 'ready'
+                      ? ''
+                      : joinedRoom.transportStatus === 'connecting'
+                        ? lang === 'zh-Hant' ? ' · 連線中' : ' · Syncing'
+                        : lang === 'zh-Hant' ? ' · 重連中' : ' · Retrying'
+                  }`
                 : t({ en: 'Join Class', zh: '加入課堂' }, lang)}
             </span>
           </button>
