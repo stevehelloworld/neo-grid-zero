@@ -4,7 +4,7 @@ import {
   CAPSTONE_MOVE_INFO,
   CapstoneMove,
   FlowRuleNode,
-  formatRuleExpression,
+  formatConditionExpr,
 } from '../../game/capstone/capstoneEngine';
 
 export interface FlowchartCanvasProps {
@@ -17,6 +17,20 @@ export interface FlowchartCanvasProps {
   compact?: boolean;
 }
 
+function truncateDisplayLabel(text: string, maxUnits = 26): string {
+  let units = 0;
+  let out = '';
+  for (const ch of text) {
+    const w = ch.charCodeAt(0) > 0x2e80 ? 2 : 1;
+    if (units + w > maxUnits) {
+      return `${out}…`;
+    }
+    units += w;
+    out += ch;
+  }
+  return out;
+}
+
 export const FlowchartCanvas: React.FC<FlowchartCanvasProps> = ({
   nodes,
   defaultAction,
@@ -26,20 +40,20 @@ export const FlowchartCanvas: React.FC<FlowchartCanvasProps> = ({
   onSelectNode,
   compact = false,
 }) => {
-  const stepGap = compact ? 106 : 114;
+  const stepGap = compact ? 116 : 124;
   const startY = 34;
-  const firstRuleY = 104;
+  const firstRuleY = 112;
   const elseY = firstRuleY + nodes.length * stepGap;
-  const endY = elseY + 72;
-  const svgW = 540;
+  const endY = elseY + 74;
+  const svgW = 620;
   const svgH = endY + 34;
 
-  const diaCx = 148;
-  const diaHalfW = 104;
-  const diaHalfH = 38;
-  const actX = 308;
-  const actW = 210;
-  const actH = 54;
+  const diaCx = 176;
+  const diaHalfW = 148;
+  const diaHalfH = 44;
+  const actX = 374;
+  const actW = 232;
+  const actH = 56;
 
   const elseActive = activeNodeId === 'default';
   const elseMeta = CAPSTONE_MOVE_INFO[defaultAction];
@@ -83,14 +97,17 @@ export const FlowchartCanvas: React.FC<FlowchartCanvasProps> = ({
           >
             <path d="M0,1 L7,4 L0,7 Z" fill="#B8FF3C" />
           </marker>
+          <clipPath id="fc-act-clip">
+            <rect x={10} y={0} width={actW - 20} height={actH} rx={8} />
+          </clipPath>
         </defs>
 
         {/* START pill */}
         <g transform={`translate(${diaCx}, ${startY})`}>
           <rect
-            x={-130}
+            x={-144}
             y={-18}
-            width={260}
+            width={288}
             height={36}
             rx={18}
             fill="rgba(0, 240, 255, 0.14)"
@@ -103,7 +120,7 @@ export const FlowchartCanvas: React.FC<FlowchartCanvasProps> = ({
             textAnchor="middle"
             className="fc-mono-text"
             fill="#cffafe"
-            fontSize={10}
+            fontSize={10.5}
             fontWeight={700}
           >
             START · decideMove(hp, bossHp, en, turn)
@@ -126,7 +143,11 @@ export const FlowchartCanvas: React.FC<FlowchartCanvasProps> = ({
           const cy = firstRuleY + idx * stepGap;
           const nextTop =
             idx + 1 < nodes.length ? firstRuleY + (idx + 1) * stepGap - diaHalfH : elseY - 24;
-          const expr = formatRuleExpression(node);
+          const hasSecond = node.combinator !== 'none' && Boolean(node.secondary);
+          const primaryText = formatConditionExpr(node.primary);
+          const secondaryText =
+            hasSecond && node.secondary ? formatConditionExpr(node.secondary) : '';
+
           const isSelected = selectedNodeId === node.id;
           const isActive = activeNodeId === node.id;
           const moveMeta = CAPSTONE_MOVE_INFO[node.action];
@@ -142,6 +163,9 @@ export const FlowchartCanvas: React.FC<FlowchartCanvasProps> = ({
               ? 'rgba(0, 240, 255, 0.12)'
               : '#0b1628';
 
+          const rawNote = node.label.trim() || t(moveMeta.desc, lang);
+          const displayNote = truncateDisplayLabel(rawNote, 26);
+
           return (
             <g key={node.id}>
               {/* Clickable Decision Diamond */}
@@ -155,28 +179,68 @@ export const FlowchartCanvas: React.FC<FlowchartCanvasProps> = ({
                   stroke={diamondStroke}
                   strokeWidth={isActive || isSelected ? 2.2 : 1.5}
                 />
-                <text
-                  x={diaCx}
-                  y={cy - 5}
-                  textAnchor="middle"
-                  className="fc-mono-text"
-                  fill="#94b3cc"
-                  fontSize={9.5}
-                  fontWeight={700}
-                >
-                  {idx === 0 ? `IF #${idx + 1}` : `ELSE IF #${idx + 1}`}
-                </text>
-                <text
-                  x={diaCx}
-                  y={cy + 12}
-                  textAnchor="middle"
-                  className="fc-mono-text"
-                  fill="#f0f6ff"
-                  fontSize={expr.length > 21 ? 10 : 11.5}
-                  fontWeight={700}
-                >
-                  {expr}
-                </text>
+                {hasSecond ? (
+                  <>
+                    <text
+                      x={diaCx}
+                      y={cy - 16}
+                      textAnchor="middle"
+                      className="fc-mono-text"
+                      fill="#94b3cc"
+                      fontSize={9}
+                      fontWeight={700}
+                    >
+                      {idx === 0 ? `IF #${idx + 1}` : `ELSE IF #${idx + 1}`}
+                    </text>
+                    <text
+                      x={diaCx}
+                      y={cy + 1}
+                      textAnchor="middle"
+                      className="fc-mono-text"
+                      fill="#f0f6ff"
+                      fontSize={10.5}
+                      fontWeight={700}
+                    >
+                      {primaryText} {node.combinator}
+                    </text>
+                    <text
+                      x={diaCx}
+                      y={cy + 16}
+                      textAnchor="middle"
+                      className="fc-mono-text"
+                      fill="#cffafe"
+                      fontSize={10.5}
+                      fontWeight={700}
+                    >
+                      {secondaryText}
+                    </text>
+                  </>
+                ) : (
+                  <>
+                    <text
+                      x={diaCx}
+                      y={cy - 9}
+                      textAnchor="middle"
+                      className="fc-mono-text"
+                      fill="#94b3cc"
+                      fontSize={9.5}
+                      fontWeight={700}
+                    >
+                      {idx === 0 ? `IF #${idx + 1}` : `ELSE IF #${idx + 1}`}
+                    </text>
+                    <text
+                      x={diaCx}
+                      y={cy + 10}
+                      textAnchor="middle"
+                      className="fc-mono-text"
+                      fill="#f0f6ff"
+                      fontSize={11.5}
+                      fontWeight={700}
+                    >
+                      {primaryText}
+                    </text>
+                  </>
+                )}
               </g>
 
               {/* YES branch -> Action Block */}
@@ -190,7 +254,7 @@ export const FlowchartCanvas: React.FC<FlowchartCanvasProps> = ({
                 markerEnd={isActive ? 'url(#fc-arrow-lime)' : 'url(#fc-arrow-cyan)'}
               />
               <text
-                x={diaCx + diaHalfW + 28}
+                x={(diaCx + diaHalfW + actX) / 2}
                 y={cy - 7}
                 textAnchor="middle"
                 className="fc-mono-text"
@@ -216,19 +280,21 @@ export const FlowchartCanvas: React.FC<FlowchartCanvasProps> = ({
                   stroke={isActive ? '#B8FF3C' : moveMeta.color}
                   strokeWidth={isActive ? 2.4 : 1.4}
                 />
-                <text
-                  x={12}
-                  y={21}
-                  className="fc-mono-text"
-                  fill={moveMeta.color}
-                  fontSize={12.5}
-                  fontWeight={700}
-                >
-                  {t(moveMeta.label, lang)}
-                </text>
-                <text x={12} y={40} fill="#cbd8ea" fontSize={11}>
-                  {(node.label || t(moveMeta.desc, lang)).slice(0, 26)}
-                </text>
+                <g clipPath="url(#fc-act-clip)">
+                  <text
+                    x={12}
+                    y={21}
+                    className="fc-mono-text"
+                    fill={moveMeta.color}
+                    fontSize={12.5}
+                    fontWeight={700}
+                  >
+                    {t(moveMeta.label, lang)}
+                  </text>
+                  <text x={12} y={41} fill="#cbd8ea" fontSize={11}>
+                    {displayNote}
+                  </text>
+                </g>
               </g>
 
               {/* NO branch -> downward */}
@@ -242,7 +308,7 @@ export const FlowchartCanvas: React.FC<FlowchartCanvasProps> = ({
                 markerEnd="url(#fc-arrow-muted)"
               />
               <text
-                x={diaCx + 22}
+                x={diaCx + 24}
                 y={cy + diaHalfH + 17}
                 className="fc-mono-text"
                 fill="#94b3cc"
@@ -258,9 +324,9 @@ export const FlowchartCanvas: React.FC<FlowchartCanvasProps> = ({
         {/* ELSE Default Box */}
         <g transform={`translate(${diaCx}, ${elseY})`}>
           <rect
-            x={-110}
+            x={-114}
             y={-22}
-            width={220}
+            width={228}
             height={44}
             rx={10}
             fill={elseActive ? 'rgba(184, 255, 60, 0.18)' : '#091423'}
@@ -304,9 +370,9 @@ export const FlowchartCanvas: React.FC<FlowchartCanvasProps> = ({
         {/* END Pill */}
         <g transform={`translate(${diaCx}, ${endY})`}>
           <rect
-            x={-72}
+            x={-78}
             y={-17}
-            width={144}
+            width={156}
             height={34}
             rx={17}
             fill="rgba(184, 255, 60, 0.12)"

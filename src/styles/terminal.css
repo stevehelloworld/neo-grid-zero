@@ -2759,6 +2759,10 @@ p {
   align-items: start;
 }
 
+.td-workspace.single-col {
+  grid-template-columns: 1fr;
+}
+
 .td-matrix-card,
 .td-detail-card {
   background: #0d1626;
@@ -3350,6 +3354,15 @@ p {
   backdrop-filter: blur(12px);
   border: 1px solid rgba(0, 240, 255, 0.4);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+.teacher-studio-shell.projector-mode .world-stage {
+  height: calc(100dvh - 104px);
+  min-height: 460px;
+}
+
+.teacher-studio-shell.projector-mode .map-float-dock {
+  bottom: 76px;
 }
 
 .dock-btn {

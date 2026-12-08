@@ -377,6 +377,7 @@ export const App: React.FC = () => {
       {
         onStatusChange: (status) => setStudentTransport(status),
         onJump: (cid, ph) => {
+          setActiveView('campaign');
           if (cid === null) {
             setActiveChapterId(null);
             showToast(
@@ -399,6 +400,7 @@ export const App: React.FC = () => {
           }
         },
         onChaos: (payload) => {
+          setActiveView('campaign');
           applyChaosPayload(payload, true);
           showToast(
             t(

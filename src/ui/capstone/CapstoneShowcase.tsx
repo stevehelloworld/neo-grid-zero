@@ -265,7 +265,7 @@ export const CapstoneShowcase: React.FC<CapstoneShowcaseProps> = ({
               nodes={project.nodes}
               defaultAction={project.defaultAction}
               lang={lang}
-              activeNodeId={currentLog?.matchedNodeId ?? null}
+              activeNodeId={currentLog && currentLog.move !== 'FAULT' ? currentLog.matchedNodeId : null}
             />
           </div>
 

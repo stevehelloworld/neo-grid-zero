@@ -169,6 +169,15 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
     };
   }, [joinUrl]);
 
+  useEffect(() => {
+    if (!qrOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setQrOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [qrOpen]);
+
   const playableChapters = useMemo(
     () => CAMPAIGN_CHAPTERS.filter((c) => c.playable),
     [],
@@ -502,7 +511,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
       )}
 
       {/* Main Matrix + Detail Split */}
-      <div className="td-workspace">
+      <div className={`td-workspace ${selectedStudent ? '' : 'single-col'}`}>
         <section className="td-matrix-card" aria-label="Student Progress Matrix">
           <div className="td-matrix-head">
             <div className="td-filter-tabs" role="tablist">

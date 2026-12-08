@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   ArrowDown,
@@ -87,9 +87,10 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [copiedUrl, setCopiedUrl] = useState(false);
 
+  const deferredCode = useDeferredValue(project.code);
   const report = useMemo(
-    () => evaluateCapstoneAllBosses(project.code, project.nodes),
-    [project.code, project.nodes],
+    () => evaluateCapstoneAllBosses(deferredCode, project.nodes),
+    [deferredCode, project.nodes],
   );
 
   const activeBossRes = report.results[tierIdx] ?? report.results[0];
@@ -723,7 +724,7 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
                 nodes={project.nodes}
                 defaultAction={project.defaultAction}
                 lang={lang}
-                activeNodeId={currentLog?.matchedNodeId ?? null}
+                activeNodeId={currentLog && currentLog.move !== 'FAULT' ? currentLog.matchedNodeId : null}
                 compact
               />
             </div>

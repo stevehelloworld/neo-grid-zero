@@ -29,6 +29,30 @@ describe('Capstone engine, flowchart compiler & showcase codec', () => {
     expect(matchFlowchartNode(proj.nodes, { hp: 80, bossHp: 100, energy: 30, turn: 3 })).toBe('r2');
     expect(matchFlowchartNode(proj.nodes, { hp: 30, bossHp: 100, energy: 20, turn: 2 })).toBe('r3');
     expect(matchFlowchartNode(proj.nodes, { hp: 90, bossHp: 100, energy: 20, turn: 2 })).toBe('default');
+
+    // A 4-rule tuned flowchart strategy clears all 3 bosses and earns Rank S
+    const rankSStrategy = [
+      { ...proj.nodes[0] },
+      { ...proj.nodes[1] },
+      {
+        id: 'r-spend',
+        label: 'Spend high energy',
+        primary: { variable: 'energy' as const, op: '>=' as const, value: 55 },
+        combinator: 'none' as const,
+        action: 'OVERDRIVE' as const,
+      },
+      {
+        ...proj.nodes[2],
+        primary: { variable: 'hp' as const, op: '<=' as const, value: 55 },
+      },
+    ];
+    const sReport = evaluateCapstoneAllBosses(
+      compileFlowchartToJava(rankSStrategy, 'STRIKE'),
+      rankSStrategy,
+    );
+    expect(sReport.bossesCleared).toBe(3);
+    expect(sReport.rank).toBe('S');
+    expect(sReport.totalScore).toBeGreaterThanOrEqual(780);
   });
 
   it('penalizes OVERDRIVE when energy < 40 and captures syntax errors safely', () => {

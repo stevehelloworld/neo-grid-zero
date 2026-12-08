@@ -132,16 +132,16 @@ export const CAPSTONE_BOSSES: BossTierSpec[] = [
     tier: 3,
     name: { en: 'Aether Overlord', zh: '虛空主宰 OVERLORD' },
     codeName: 'OVERLORD',
-    maxHp: 180,
-    baseDmg: 16,
+    maxHp: 160,
+    baseDmg: 15,
     heavyEvery: 3,
-    heavyDmg: 42,
-    enrageHp: 60,
-    enrageBonus: 6,
+    heavyDmg: 40,
+    enrageHp: 55,
+    enrageBonus: 5,
     maxTurns: 18,
     summary: {
-      en: 'Heavy blast every 3 turns (42 DMG) + enrages (+6 DMG) when bossHp <= 60.',
-      zh: '每 3 回合轟出 42 傷害，且 bossHp <= 60 時狂暴追加 +6 傷害！',
+      en: 'Heavy blast every 3 turns (40 DMG) + enrages (+5 DMG) when bossHp <= 55.',
+      zh: '每 3 回合轟出 40 傷害，且 bossHp <= 55 時狂暴追加 +5 傷害！',
     },
   },
 ];
@@ -171,7 +171,7 @@ export const CAPSTONE_MOVE_INFO: Record<
   CHARGE: {
     label: { en: 'CHARGE', zh: '緊急充能 CHARGE' },
     cost: 0,
-    desc: { en: '+18 HP & +30 Energy', zh: '回復 +18 HP 並補充 +30 能量' },
+    desc: { en: '+24 HP & +30 Energy', zh: '回復 +24 HP 並補充 +30 能量' },
     color: '#FF9500',
   },
 };
@@ -402,7 +402,7 @@ export function simulateCapstoneBoss(
         noteZh = '能量不足 15，護盾展開失敗！';
       }
     } else if (move === 'CHARGE') {
-      healed = Math.min(CAPSTONE_PLAYER_MAX_HP - hp, 18);
+      healed = Math.min(CAPSTONE_PLAYER_MAX_HP - hp, 24);
       energyDelta = 30;
       noteEn = `CHARGE restored +${healed} HP & +30 EN`;
       noteZh = `緊急充能回復 +${healed} HP、+30 能量`;
