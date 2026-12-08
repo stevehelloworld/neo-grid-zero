@@ -92,7 +92,7 @@ export interface CapstoneEvalReport {
   syntaxError?: { line: number; message: string };
 }
 
-export const CAPSTONE_STORAGE_KEY = 'neo-grid-capstone-v1';
+export const CAPSTONE_STORAGE_KEY = 'neo-grid-capstone-v2';
 
 export const CAPSTONE_PLAYER_MAX_HP = 100;
 export const CAPSTONE_PLAYER_MAX_ENERGY = 100;
@@ -104,12 +104,12 @@ export const CAPSTONE_BOSSES: BossTierSpec[] = [
     tier: 1,
     name: { en: 'Drone-01 Sentinel', zh: '訓練哨兵 DRONE-01' },
     codeName: 'DRONE-01',
-    maxHp: 80,
-    baseDmg: 12,
-    maxTurns: 12,
+    maxHp: 105,
+    baseDmg: 18,
+    maxTurns: 9,
     summary: {
-      en: 'Steady 12 DMG every turn. Practice STRIKE + OVERDRIVE timing.',
-      zh: '每回合固定造成 12 點傷害，適合測試攻擊與爆發收頭節奏。',
+      en: 'Hits for 18 DMG/turn with a 9-turn limit. Pure STRIKE fails — weave OVERDRIVE bursts.',
+      zh: '每回合造成 18 點傷害且限 9 回合內擊破，純普攻打不贏，必須抓能量開超載！',
     },
   },
   {
@@ -117,14 +117,14 @@ export const CAPSTONE_BOSSES: BossTierSpec[] = [
     tier: 2,
     name: { en: 'Pulse Titan', zh: '脈衝泰坦 TITAN-X' },
     codeName: 'PULSE TITAN',
-    maxHp: 130,
+    maxHp: 135,
     baseDmg: 14,
     heavyEvery: 3,
-    heavyDmg: 36,
-    maxTurns: 15,
+    heavyDmg: 50,
+    maxTurns: 14,
     summary: {
-      en: 'Fires a 36 DMG heavy beam every 3rd turn (turn % 3 == 0).',
-      zh: '每逢 3 的倍數回合（turn % 3 == 0）會發射 36 點重砲！',
+      en: 'Fires a 50 DMG heavy beam every 3rd turn (turn % 3 == 0). Use SHIELD to block!',
+      zh: '每逢 3 的倍數回合（turn % 3 == 0）會轟出 50 點毀滅重砲，不開盾必倒！',
     },
   },
   {
@@ -132,16 +132,16 @@ export const CAPSTONE_BOSSES: BossTierSpec[] = [
     tier: 3,
     name: { en: 'Aether Overlord', zh: '虛空主宰 OVERLORD' },
     codeName: 'OVERLORD',
-    maxHp: 160,
-    baseDmg: 15,
+    maxHp: 162,
+    baseDmg: 16,
     heavyEvery: 3,
-    heavyDmg: 40,
-    enrageHp: 55,
-    enrageBonus: 5,
+    heavyDmg: 52,
+    enrageHp: 65,
+    enrageBonus: 6,
     maxTurns: 18,
     summary: {
-      en: 'Heavy blast every 3 turns (40 DMG) + enrages (+5 DMG) when bossHp <= 55.',
-      zh: '每 3 回合轟出 40 傷害，且 bossHp <= 55 時狂暴追加 +5 傷害！',
+      en: 'Heavy blast every 3 turns (52 DMG) + enrages (+6 DMG) when bossHp <= 65.',
+      zh: '每 3 回合轟出 52 傷害，且 bossHp <= 65 時狂暴追加 +6 傷害，考驗補血線與搶攻節奏！',
     },
   },
 ];
@@ -171,7 +171,7 @@ export const CAPSTONE_MOVE_INFO: Record<
   CHARGE: {
     label: { en: 'CHARGE', zh: '緊急充能 CHARGE' },
     cost: 0,
-    desc: { en: '+24 HP & +30 Energy', zh: '回復 +24 HP 並補充 +30 能量' },
+    desc: { en: '+26 HP & +30 Energy', zh: '回復 +26 HP 並補充 +30 能量' },
     color: '#FF9500',
   },
 };
@@ -256,24 +256,8 @@ export function createDefaultCapstoneProject(lang: Lang = 'zh-Hant'): CapstonePr
   const nodes: FlowRuleNode[] = [
     {
       id: 'r1',
-      label: lang === 'zh-Hant' ? 'BOSS 殘血直接爆發收頭' : 'Burst finisher when boss low',
-      primary: { variable: 'bossHp', op: '<=', value: 36 },
-      combinator: '&&',
-      secondary: { variable: 'energy', op: '>=', value: 40 },
-      action: 'OVERDRIVE',
-    },
-    {
-      id: 'r2',
-      label: lang === 'zh-Hant' ? '第 3 的倍數回合開盾擋重砲' : 'Block every 3rd-turn heavy beam',
-      primary: { variable: 'turnMod3', op: '==', value: 0 },
-      combinator: '&&',
-      secondary: { variable: 'energy', op: '>=', value: 15 },
-      action: 'SHIELD',
-    },
-    {
-      id: 'r3',
-      label: lang === 'zh-Hant' ? '血量偏低時緊急回血充能' : 'Recover HP & energy when low',
-      primary: { variable: 'hp', op: '<=', value: 45 },
+      label: lang === 'zh-Hant' ? '血量見底先緊急補血' : 'Emergency recharge when critically low',
+      primary: { variable: 'hp', op: '<=', value: 30 },
       combinator: 'none',
       action: 'CHARGE',
     },
@@ -281,12 +265,12 @@ export function createDefaultCapstoneProject(lang: Lang = 'zh-Hant'): CapstonePr
   const defaultAction: CapstoneMove = 'STRIKE';
   return {
     version: 1,
-    mechName: 'BYTE-VANGUARD',
-    author: lang === 'zh-Hant' ? '示範小隊' : 'Pilot',
+    mechName: 'MK-01 ROOKIE',
+    author: lang === 'zh-Hant' ? '新手駕駛' : 'Pilot',
     pitch:
       lang === 'zh-Hant'
-        ? '每 3 回合開盾抗重砲，殘血緊急回充，鎖定殘血線超載收尾！'
-        : 'Shield every 3rd-turn beam, recharge when low, overdrive on lethal!',
+        ? '只裝了基礎保命迴圈的新手機甲，連哨兵都過不了！請親自設計超載爆發與舉盾時機。'
+        : 'Starter frame with only a basic emergency heal loop — upgrade its decision tree to beat all 3 bosses!',
     accent: 'cyan',
     nodes,
     defaultAction,
@@ -402,7 +386,7 @@ export function simulateCapstoneBoss(
         noteZh = '能量不足 15，護盾展開失敗！';
       }
     } else if (move === 'CHARGE') {
-      healed = Math.min(CAPSTONE_PLAYER_MAX_HP - hp, 24);
+      healed = Math.min(CAPSTONE_PLAYER_MAX_HP - hp, 26);
       energyDelta = 30;
       noteEn = `CHARGE restored +${healed} HP & +30 EN`;
       noteZh = `緊急充能回復 +${healed} HP、+30 能量`;
@@ -454,8 +438,8 @@ export function simulateCapstoneBoss(
   const won = bossHp <= 0 && hp > 0;
   const turnsUsed = logs.length;
   const score = won
-    ? Math.round(200 + hp * 1.1 + Math.max(0, boss.maxTurns - turnsUsed) * 5)
-    : Math.round((totalDamageDealt / boss.maxHp) * 90);
+    ? Math.round(220 + hp * 1.2 + Math.max(0, boss.maxTurns - turnsUsed) * 5)
+    : Math.round((totalDamageDealt / boss.maxHp) * 85);
 
   return {
     boss,
@@ -733,22 +717,66 @@ export function parseShowcaseBatchInput(rawText: string): {
 }
 
 export function createSampleGalleryProjects(lang: Lang = 'zh-Hant'): TeacherGalleryEntry[] {
-  const starter = createDefaultCapstoneProject(lang);
-
-  const champNodes: FlowRuleNode[] = [
-    ...starter.nodes.slice(0, 2),
+  const sharedFront: FlowRuleNode[] = [
     {
-      id: 'c3',
+      id: 'v1',
+      label: lang === 'zh-Hant' ? 'BOSS 殘血直接爆發收頭' : 'Burst finisher when boss low',
+      primary: { variable: 'bossHp', op: '<=', value: 36 },
+      combinator: '&&',
+      secondary: { variable: 'energy', op: '>=', value: 40 },
+      action: 'OVERDRIVE',
+    },
+    {
+      id: 'v2',
+      label: lang === 'zh-Hant' ? '第 3 的倍數回合開盾擋重砲' : 'Block every 3rd-turn heavy beam',
+      primary: { variable: 'turnMod3', op: '==', value: 0 },
+      combinator: '&&',
+      secondary: { variable: 'energy', op: '>=', value: 15 },
+      action: 'SHIELD',
+    },
+    {
+      id: 'v3',
       label: lang === 'zh-Hant' ? '能量充沛先放超載爆發' : 'Spend excess energy early',
       primary: { variable: 'energy', op: '>=', value: 55 },
       combinator: 'none',
       action: 'OVERDRIVE',
     },
+  ];
+
+  const vanguardNodes: FlowRuleNode[] = [
+    ...sharedFront,
     {
-      ...starter.nodes[2],
+      id: 'v4',
+      label: lang === 'zh-Hant' ? '血量偏低時緊急回血充能' : 'Recover HP & energy when low',
+      primary: { variable: 'hp', op: '<=', value: 45 },
+      combinator: 'none',
+      action: 'CHARGE',
+    },
+  ];
+
+  const vanguard: CapstoneProject = {
+    version: 1,
+    mechName: 'BYTE-VANGUARD',
+    author: lang === 'zh-Hant' ? '示範小隊 A組' : 'Vanguard A-Tier',
+    pitch:
+      lang === 'zh-Hant'
+        ? '四規則攻防切換：第 3 回合開盾抗重砲，能穩定擊破前兩關（惜敗狂暴線）！'
+        : 'Solid 4-rule build that clears Tiers 1-2, falls just short against Overlord enrage.',
+    accent: 'cyan',
+    nodes: vanguardNodes,
+    defaultAction: 'STRIKE',
+    code: compileFlowchartToJava(vanguardNodes, 'STRIKE'),
+    updatedAt: Date.now(),
+  };
+
+  const champNodes: FlowRuleNode[] = [
+    ...sharedFront.map((n, idx) => ({ ...n, id: `c${idx + 1}` })),
+    {
       id: 'c4',
       label: lang === 'zh-Hant' ? '半血以下補血確保進狂暴線' : 'Heal at <=55 to survive enrage',
       primary: { variable: 'hp', op: '<=', value: 55 },
+      combinator: 'none',
+      action: 'CHARGE',
     },
   ];
 
@@ -767,7 +795,7 @@ export function createSampleGalleryProjects(lang: Lang = 'zh-Hant'): TeacherGall
     updatedAt: Date.now(),
   };
 
-  return [starter, champ].map((project, idx) => {
+  return [vanguard, champ].map((project, idx) => {
     const rawPayload = encodeShowcasePayload(project);
     return {
       id: `sample-${idx + 1}-${rawPayload.slice(0, 8)}`,

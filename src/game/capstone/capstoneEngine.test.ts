@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   buildShowcaseUrl,
   CAPSTONE_BOSSES,
-  compileFlowchartToJava,
   createDefaultCapstoneProject,
   createSampleGalleryProjects,
   decodeShowcasePayload,
@@ -15,44 +14,60 @@ import {
 } from './capstoneEngine';
 
 describe('Capstone engine, flowchart compiler & showcase codec', () => {
-  it('compiles flowchart rules into valid Ch.01-07 Java that clears Tier 1 & Tier 2 and computes rank', () => {
-    const proj = createDefaultCapstoneProject('zh-Hant');
-    const code = compileFlowchartToJava(proj.nodes, proj.defaultAction);
-    const report = evaluateCapstoneAllBosses(code, proj.nodes);
+  it('requires real progression across Boss 1-3 instead of winning on the starter template', () => {
+    // 1. Default 1-rule beginner starter loses 0/3 (Rank C)
+    const starter = createDefaultCapstoneProject('zh-Hant');
+    const starterReport = evaluateCapstoneAllBosses(starter.code, starter.nodes);
+    expect(starterReport.ok).toBe(true);
+    expect(starterReport.syntaxError).toBeUndefined();
+    expect(starterReport.bossesCleared).toBe(0);
+    expect(starterReport.rank).toBe('C');
+    expect(starterReport.results.every((r) => !r.won)).toBe(true);
+    expect(matchFlowchartNode(starter.nodes, { hp: 25, bossHp: 100, energy: 20, turn: 2 })).toBe('r1');
+    expect(matchFlowchartNode(starter.nodes, { hp: 80, bossHp: 100, energy: 20, turn: 2 })).toBe('default');
 
-    expect(report.ok).toBe(true);
-    expect(report.syntaxError).toBeUndefined();
-    expect(report.results[0].won).toBe(true);
-    expect(report.results[1].won).toBe(true);
-    expect(report.bossesCleared).toBeGreaterThanOrEqual(2);
-    expect(report.totalScore).toBeGreaterThan(400);
+    // 2. Pure STRIKE spam fails Tier 1 (0/3)
+    const pureStrike = `static String decideMove(int hp, int bossHp, int energy, int turn) { return "STRIKE"; }`;
+    const strikeReport = evaluateCapstoneAllBosses(pureStrike);
+    expect(strikeReport.bossesCleared).toBe(0);
+    expect(strikeReport.rank).toBe('C');
 
-    // Check branch tracing helper
-    expect(matchFlowchartNode(proj.nodes, { hp: 80, bossHp: 25, energy: 50, turn: 2 })).toBe('r1');
-    expect(matchFlowchartNode(proj.nodes, { hp: 80, bossHp: 100, energy: 30, turn: 3 })).toBe('r2');
-    expect(matchFlowchartNode(proj.nodes, { hp: 30, bossHp: 100, energy: 20, turn: 2 })).toBe('r3');
-    expect(matchFlowchartNode(proj.nodes, { hp: 90, bossHp: 100, energy: 20, turn: 2 })).toBe('default');
+    // 3. OVERDRIVE (energy >= 40) + STRIKE beats Tier 1 Sentinel, fails Tier 2 Pulse Titan (1/3, Rank B)
+    const odOnly = `static String decideMove(int hp, int bossHp, int energy, int turn) {
+      if (energy >= 40) return "OVERDRIVE";
+      return "STRIKE";
+    }`;
+    const odReport = evaluateCapstoneAllBosses(odOnly);
+    expect(odReport.results[0].won).toBe(true);
+    expect(odReport.results[1].won).toBe(false);
+    expect(odReport.bossesCleared).toBe(1);
+    expect(odReport.rank).toBe('B');
 
-    // A 4-rule tuned flowchart strategy clears all 3 bosses and earns Rank S
-    const rankSStrategy = [
-      { ...proj.nodes[0] },
-      { ...proj.nodes[1] },
-      {
-        id: 'r-spend',
-        label: 'Spend high energy',
-        primary: { variable: 'energy' as const, op: '>=' as const, value: 55 },
-        combinator: 'none' as const,
-        action: 'OVERDRIVE' as const,
-      },
-      {
-        ...proj.nodes[2],
-        primary: { variable: 'hp' as const, op: '<=' as const, value: 55 },
-      },
-    ];
-    const sReport = evaluateCapstoneAllBosses(
-      compileFlowchartToJava(rankSStrategy, 'STRIKE'),
-      rankSStrategy,
-    );
+    // 4. Dumb CHARGE + OVERDRIVE without SHIELD still cannot beat Tier 2 Pulse Titan (1/3)
+    const noShield = `static String decideMove(int hp, int bossHp, int energy, int turn) {
+      if (hp <= 55) return "CHARGE";
+      if (energy >= 40) return "OVERDRIVE";
+      return "STRIKE";
+    }`;
+    const noShieldReport = evaluateCapstoneAllBosses(noShield);
+    expect(noShieldReport.results[0].won).toBe(true);
+    expect(noShieldReport.results[1].won).toBe(false);
+    expect(noShieldReport.bossesCleared).toBe(1);
+
+    // 5. Well-structured 4-rule gallery samples climb from Rank A (2/3) to Rank S (3/3)
+    const samples = createSampleGalleryProjects('zh-Hant');
+    const aReport = evaluateCapstoneAllBosses(samples[0].project.code, samples[0].project.nodes);
+    expect(aReport.bossesCleared).toBe(2);
+    expect(aReport.rank).toBe('A');
+
+    const sProj = samples[1].project;
+    expect(matchFlowchartNode(sProj.nodes, { hp: 80, bossHp: 25, energy: 50, turn: 2 })).toBe('c1');
+    expect(matchFlowchartNode(sProj.nodes, { hp: 80, bossHp: 100, energy: 30, turn: 3 })).toBe('c2');
+    expect(matchFlowchartNode(sProj.nodes, { hp: 80, bossHp: 100, energy: 60, turn: 2 })).toBe('c3');
+    expect(matchFlowchartNode(sProj.nodes, { hp: 40, bossHp: 100, energy: 20, turn: 2 })).toBe('c4');
+    expect(matchFlowchartNode(sProj.nodes, { hp: 90, bossHp: 100, energy: 20, turn: 2 })).toBe('default');
+
+    const sReport = evaluateCapstoneAllBosses(sProj.code, sProj.nodes);
     expect(sReport.bossesCleared).toBe(3);
     expect(sReport.rank).toBe('S');
     expect(sReport.totalScore).toBeGreaterThanOrEqual(780);

@@ -170,9 +170,9 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
     const newNode: FlowRuleNode = {
       id: newId,
       label: lang === 'zh-Hant' ? '自訂戰術判斷' : 'Custom tactical rule',
-      primary: { variable: 'energy', op: '>=', value: 40 },
+      primary: { variable: 'hp', op: '<=', value: 50 },
       combinator: 'none',
-      action: 'OVERDRIVE',
+      action: 'STRIKE',
     };
     updateProject({ nodes: [...project.nodes, newNode] });
     setSelectedNodeId(newId);
@@ -962,12 +962,12 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
                   <li><code>STRIKE</code>：{lang === 'zh-Hant' ? '14 傷、+15 能量' : '14 DMG, +15 EN'}</li>
                   <li><code>OVERDRIVE</code>：{lang === 'zh-Hant' ? '需 >=40 能量打 36（不足過熱僅 5 傷！）' : 'Needs >=40 EN for 36 DMG (else 5 overheat)'}</li>
                   <li><code>SHIELD</code>：{lang === 'zh-Hant' ? '需 >=15 能量減傷 75% ＋ 反彈 10' : 'Needs >=15 EN: -75% DMG + 10 counter'}</li>
-                  <li><code>CHARGE</code>：{lang === 'zh-Hant' ? '回復 +24 HP 並補充 +30 能量' : 'Restores +24 HP & +30 EN'}</li>
+                  <li><code>CHARGE</code>：{lang === 'zh-Hant' ? '回復 +26 HP 並補充 +30 能量' : 'Restores +26 HP & +30 EN'}</li>
                   <li>
                     <strong>{lang === 'zh-Hant' ? 'BOSS 弱點' : 'Boss Patterns'}：</strong>
                     {lang === 'zh-Hant'
-                      ? '01 哨兵 80HP(打12)；02 泰坦 130HP（每 3 回合 turn % 3 == 0 轟 36）；03 虛空主宰 160HP（每 3 回合 40、bossHp <= 55 狂暴 +5）'
-                      : '01 Drone 80HP (12/T); 02 Titan 130HP (36 when turn % 3 == 0); 03 Overlord 160HP (40 heavy, +5 if bossHp <= 55)'}
+                      ? '01 哨兵 105HP(打18/限9T)；02 泰坦 135HP（每 3 回合 turn % 3 == 0 轟 50）；03 虛空主宰 162HP（每 3 回合 52、bossHp <= 65 狂暴 +6）'
+                      : '01 Drone 105HP (18/T, 9T cap); 02 Titan 135HP (50 when turn % 3 == 0); 03 Overlord 162HP (52 heavy, +6 if bossHp <= 65)'}
                   </li>
                 </ul>
               </div>
