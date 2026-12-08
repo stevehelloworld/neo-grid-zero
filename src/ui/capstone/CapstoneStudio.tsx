@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  BookOpen,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -14,6 +15,7 @@ import {
   Pause,
   Play,
   Plus,
+  Printer,
   RotateCcw,
   Share2,
   Swords,
@@ -84,8 +86,21 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
   const [playing, setPlaying] = useState(false);
   const [pulseKey, setPulseKey] = useState(0);
   const [shareOpen, setShareOpen] = useState(false);
+  const [briefOpen, setBriefOpen] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [copiedUrl, setCopiedUrl] = useState(false);
+
+  useEffect(() => {
+    if (!shareOpen && !briefOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShareOpen(false);
+        setBriefOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [shareOpen, briefOpen]);
 
   const deferredCode = useDeferredValue(project.code);
   const report = useMemo(
@@ -266,6 +281,18 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
             <strong>{report.totalScore}</strong>
             <span>({report.bossesCleared}/3)</span>
           </div>
+
+          <button
+            type="button"
+            className="hud-btn hud-guide-btn"
+            onClick={() => {
+              sound.click();
+              setBriefOpen(true);
+            }}
+          >
+            <BookOpen size={14} />
+            <span>{lang === 'zh-Hant' ? '任務單' : 'Brief'}</span>
+          </button>
 
           <button
             type="button"
@@ -869,6 +896,123 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
               >
                 <Eye size={14} />
                 <span>{lang === 'zh-Hant' ? '立即預覽線上展示頁 →' : 'Open Showcase Page →'}</span>
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* 1-Page Printable Mission Brief / Student Worksheet */}
+      {briefOpen && (
+        <div className="modal-backdrop capstone-brief-backdrop" onClick={() => setBriefOpen(false)}>
+          <section
+            className="join-modal capstone-brief-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Capstone Mission Brief"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="join-modal-head">
+              <div>
+                <span className="join-eyebrow">AP CSA CH.01–07 // 3-WEEK CAPSTONE BRIEF</span>
+                <h2>
+                  {lang === 'zh-Hant'
+                    ? '期末機甲 AI 專題：1 頁實戰任務單'
+                    : 'Mecha AI Capstone: 1-Page Mission Brief'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="join-close-btn no-print"
+                onClick={() => setBriefOpen(false)}
+                aria-label="Close"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="capstone-brief-grid">
+              <div className="capstone-brief-box">
+                <h3>{lang === 'zh-Hant' ? '一、三週任務進度表' : '1. Three-Week Milestones'}</h3>
+                <ul>
+                  <li>
+                    <strong>{lang === 'zh-Hant' ? '第 1 週（流程規劃）' : 'Week 1 (Flowchart)'}：</strong>
+                    {lang === 'zh-Hant'
+                      ? '機甲命名＋畫出 4～6 個條件菱形節點，找出預設策略為何打不贏第 3 關。'
+                      : 'Name your mecha, build 4–6 decision nodes, and inspect where the starter loses.'}
+                  </li>
+                  <li>
+                    <strong>{lang === 'zh-Hant' ? '第 2 週（Java 調校）' : 'Week 2 (Tuning)'}：</strong>
+                    {lang === 'zh-Hant'
+                      ? '一鍵轉 Java 並修改條件，打通 3 隻 BOSS 衝刺 RANK S（780+ 分）。'
+                      : 'Compile to Java, eliminate overheat/heal traps, and clear Tier 3 for RANK S (780+).'}
+                  </li>
+                  <li>
+                    <strong>{lang === 'zh-Hant' ? '第 3 週（Demo Day）' : 'Week 3 (Demo Day)'}：</strong>
+                    {lang === 'zh-Hant'
+                      ? '交出「?showcase=」線上展示網址，上台播放對戰並講解 2 分鐘！'
+                      : 'Submit your ?showcase= URL, run the live Arena demo, and present for 2 minutes.'}
+                  </li>
+                </ul>
+              </div>
+
+              <div className="capstone-brief-box">
+                <h3>{lang === 'zh-Hant' ? '二、4 招與 3 隻 BOSS 速查' : '2. Moves & Bosses Cheat-Sheet'}</h3>
+                <ul>
+                  <li><code>STRIKE</code>：{lang === 'zh-Hant' ? '14 傷、+15 能量' : '14 DMG, +15 EN'}</li>
+                  <li><code>OVERDRIVE</code>：{lang === 'zh-Hant' ? '需 >=40 能量打 36（不足過熱僅 5 傷！）' : 'Needs >=40 EN for 36 DMG (else 5 overheat)'}</li>
+                  <li><code>SHIELD</code>：{lang === 'zh-Hant' ? '需 >=15 能量減傷 75% ＋ 反彈 10' : 'Needs >=15 EN: -75% DMG + 10 counter'}</li>
+                  <li><code>CHARGE</code>：{lang === 'zh-Hant' ? '回復 +24 HP 並補充 +30 能量' : 'Restores +24 HP & +30 EN'}</li>
+                  <li>
+                    <strong>{lang === 'zh-Hant' ? 'BOSS 弱點' : 'Boss Patterns'}：</strong>
+                    {lang === 'zh-Hant'
+                      ? '01 哨兵 80HP(打12)；02 泰坦 130HP（每 3 回合 turn % 3 == 0 轟 36）；03 虛空主宰 160HP（每 3 回合 40、bossHp <= 55 狂暴 +5）'
+                      : '01 Drone 80HP (12/T); 02 Titan 130HP (36 when turn % 3 == 0); 03 Overlord 160HP (40 heavy, +5 if bossHp <= 55)'}
+                  </li>
+                </ul>
+              </div>
+
+              <div className="capstone-brief-box">
+                <h3>{lang === 'zh-Hant' ? '三、上台 2 分鐘口說公式' : '3. 2-Minute Demo Script'}</h3>
+                <ol>
+                  <li>{lang === 'zh-Hant' ? '機甲定位：我的機甲走「盾反 / 爆發 / 控能」哪種流派？' : 'Theme: What build style is your mecha?'}</li>
+                  <li>{lang === 'zh-Hant' ? '最關鍵 IF：為什麼第 1 條規則要放最上面？' : 'Key IF: Why must Rule #1 execute before others?'}</li>
+                  <li>{lang === 'zh-Hant' ? '除錯故事：曾在哪一回合翻車、改了什麼才過關？' : 'Debug Story: Which round broke, and how did you fix it?'}</li>
+                </ol>
+              </div>
+
+              <div className="capstone-brief-box">
+                <h3>{lang === 'zh-Hant' ? '四、100 分評分標準' : '4. Grading Rubric (100 pts)'}</h3>
+                <ul>
+                  <li><strong>25%</strong> · {lang === 'zh-Hant' ? '流程圖：4 條以上節點、順序合理且邏輯一致' : 'Flowchart: 4+ clean rules & matching order'}</li>
+                  <li><strong>30%</strong> · {lang === 'zh-Hant' ? 'Java 語法：無錯誤、善用 %、&& 與能量防呆' : 'Java Logic: Syntax clean, safe % / && bounds'}</li>
+                  <li><strong>25%</strong> · {lang === 'zh-Hant' ? '實戰戰績：過1關 15 / 過2關 20 / 過3關 23 / Rank S 25' : 'Arena Score: 15 (1T) / 20 (2T) / 23 (3T) / 25 (S)'}</li>
+                  <li><strong>20%</strong> · {lang === 'zh-Hant' ? '線上展示：成功交出網址並清楚口頭講解' : 'Showcase: Shareable link submitted & explained'}</li>
+                </ul>
+              </div>
+            </div>
+
+            <div className="join-actions no-print">
+              <button
+                type="button"
+                className="join-btn"
+                onClick={() => {
+                  sound.click();
+                  window.print();
+                }}
+              >
+                <Printer size={14} />
+                <span>{lang === 'zh-Hant' ? '列印 / 存成 PDF 任務單' : 'Print / Save PDF'}</span>
+              </button>
+              <button
+                type="button"
+                className="join-btn primary"
+                onClick={() => {
+                  sound.click();
+                  setBriefOpen(false);
+                }}
+              >
+                <span>{lang === 'zh-Hant' ? '知道了，開始設計！' : 'Got It, Let’s Build!'}</span>
               </button>
             </div>
           </section>

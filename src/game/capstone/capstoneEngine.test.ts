@@ -4,10 +4,13 @@ import {
   CAPSTONE_BOSSES,
   compileFlowchartToJava,
   createDefaultCapstoneProject,
+  createSampleGalleryProjects,
   decodeShowcasePayload,
   encodeShowcasePayload,
   evaluateCapstoneAllBosses,
+  exportGalleryCsv,
   matchFlowchartNode,
+  parseShowcaseBatchInput,
   simulateCapstoneBoss,
 } from './capstoneEngine';
 
@@ -92,5 +95,32 @@ describe('Capstone engine, flowchart compiler & showcase codec', () => {
     expect(decoded?.code).toBe(orig.code);
 
     expect(decodeShowcasePayload('not-valid-base64!!!')).toBeNull();
+  });
+
+  it('batch-imports student showcase URLs, creates RANK A vs RANK S demo pair, and exports sorted CSV', () => {
+    const samples = createSampleGalleryProjects('zh-Hant');
+    expect(samples).toHaveLength(2);
+
+    const url1 = `https://stevehelloworld.github.io/neo-grid-zero/?showcase=${samples[0].rawPayload}`;
+    const url2 = `https://stevehelloworld.github.io/neo-grid-zero/?showcase=${samples[1].rawPayload}`;
+
+    const parsed = parseShowcaseBatchInput(`${url1}\n${url1}\nnot-a-valid-link\n${url2}`);
+    expect(parsed.entries).toHaveLength(2);
+    expect(parsed.invalidCount).toBe(1);
+
+    const evaluated = parsed.entries.map((e) => ({
+      project: e.project,
+      report: evaluateCapstoneAllBosses(e.project.code, e.project.nodes),
+    }));
+    const csv = exportGalleryCsv(evaluated);
+    const lines = csv.split('\n');
+    expect(lines[0]).toBe(
+      'Rank,Author,MechName,TotalScore,BossesCleared,Grade,T1_Score,T2_Score,T3_Score,RulesCount',
+    );
+    // Row 1 must be Champion AEGIS-NOVA (RANK S), Row 2 BYTE-VANGUARD (RANK A)
+    expect(lines[1]).toContain('AEGIS-NOVA');
+    expect(lines[1]).toContain(',S,');
+    expect(lines[2]).toContain('BYTE-VANGUARD');
+    expect(lines[2]).toContain(',A,');
   });
 });

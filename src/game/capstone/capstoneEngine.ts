@@ -681,3 +681,194 @@ export function saveCapstoneProject(project: CapstoneProject): void {
     // Ignore storage quota errors
   }
 }
+
+export interface TeacherGalleryEntry {
+  id: string;
+  rawPayload: string;
+  project: CapstoneProject;
+}
+
+export const TEACHER_GALLERY_STORAGE_KEY = 'neo-grid-teacher-gallery-v1';
+
+export function parseShowcaseBatchInput(rawText: string): {
+  entries: TeacherGalleryEntry[];
+  invalidCount: number;
+} {
+  const tokens = rawText
+    .split(/[\s,;"'<>]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const entries: TeacherGalleryEntry[] = [];
+  const seen = new Set<string>();
+  let invalidCount = 0;
+
+  for (const token of tokens) {
+    let payload = '';
+    const match = token.match(/[?&]showcase=([A-Za-z0-9_-]+)/);
+    if (match?.[1]) {
+      payload = decodeURIComponent(match[1]);
+    } else if (/^[A-Za-z0-9_-]{16,}$/.test(token)) {
+      payload = token;
+    } else {
+      invalidCount++;
+      continue;
+    }
+
+    if (seen.has(payload)) continue;
+    const project = decodeShowcasePayload(payload);
+    if (!project) {
+      invalidCount++;
+      continue;
+    }
+    seen.add(payload);
+    entries.push({
+      id: `gal-${entries.length + 1}-${payload.slice(0, 8)}`,
+      rawPayload: payload,
+      project,
+    });
+  }
+
+  return { entries, invalidCount };
+}
+
+export function createSampleGalleryProjects(lang: Lang = 'zh-Hant'): TeacherGalleryEntry[] {
+  const starter = createDefaultCapstoneProject(lang);
+
+  const champNodes: FlowRuleNode[] = [
+    ...starter.nodes.slice(0, 2),
+    {
+      id: 'c3',
+      label: lang === 'zh-Hant' ? '能量充沛先放超載爆發' : 'Spend excess energy early',
+      primary: { variable: 'energy', op: '>=', value: 55 },
+      combinator: 'none',
+      action: 'OVERDRIVE',
+    },
+    {
+      ...starter.nodes[2],
+      id: 'c4',
+      label: lang === 'zh-Hant' ? '半血以下補血確保進狂暴線' : 'Heal at <=55 to survive enrage',
+      primary: { variable: 'hp', op: '<=', value: 55 },
+    },
+  ];
+
+  const champ: CapstoneProject = {
+    version: 1,
+    mechName: 'AEGIS-NOVA',
+    author: lang === 'zh-Hant' ? '冠軍範例 S組' : 'Champion S-Tier',
+    pitch:
+      lang === 'zh-Hant'
+        ? '四規則精密控能：雙段爆發打穿虛空主宰、第 3 回合穩定開盾！'
+        : 'Four-rule energy loop: punish Overlord between Turn-3 heavy beams!',
+    accent: 'lime',
+    nodes: champNodes,
+    defaultAction: 'STRIKE',
+    code: compileFlowchartToJava(champNodes, 'STRIKE'),
+    updatedAt: Date.now(),
+  };
+
+  return [starter, champ].map((project, idx) => {
+    const rawPayload = encodeShowcasePayload(project);
+    return {
+      id: `sample-${idx + 1}-${rawPayload.slice(0, 8)}`,
+      rawPayload,
+      project,
+    };
+  });
+}
+
+export function exportGalleryCsv(
+  items: Array<{ project: CapstoneProject; report: CapstoneEvalReport }>,
+): string {
+  const sorted = [...items].sort((a, b) => {
+    if (b.report.totalScore !== a.report.totalScore) {
+      return b.report.totalScore - a.report.totalScore;
+    }
+    return b.report.bossesCleared - a.report.bossesCleared;
+  });
+
+  const escapeCsv = (val: string | number) => {
+    const s = String(val);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+
+  const header = [
+    'Rank',
+    'Author',
+    'MechName',
+    'TotalScore',
+    'BossesCleared',
+    'Grade',
+    'T1_Score',
+    'T2_Score',
+    'T3_Score',
+    'RulesCount',
+  ];
+
+  const rows = sorted.map((item, idx) => {
+    const [t1, t2, t3] = item.report.results;
+    return [
+      idx + 1,
+      item.project.author,
+      item.project.mechName,
+      item.report.totalScore,
+      item.report.bossesCleared,
+      item.report.rank,
+      t1?.score ?? 0,
+      t2?.score ?? 0,
+      t3?.score ?? 0,
+      item.project.nodes.length,
+    ]
+      .map(escapeCsv)
+      .join(',');
+  });
+
+  return [header.join(','), ...rows].join('\n');
+}
+
+export function loadTeacherGallery(): TeacherGalleryEntry[] {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(TEACHER_GALLERY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown[];
+    if (!Array.isArray(parsed)) return [];
+    const out: TeacherGalleryEntry[] = [];
+    for (const item of parsed) {
+      if (
+        item &&
+        typeof item === 'object' &&
+        'rawPayload' in item &&
+        typeof (item as TeacherGalleryEntry).rawPayload === 'string'
+      ) {
+        const rawPayload = (item as TeacherGalleryEntry).rawPayload;
+        const decoded = decodeShowcasePayload(rawPayload);
+        if (decoded) {
+          out.push({
+            id:
+              typeof (item as TeacherGalleryEntry).id === 'string'
+                ? (item as TeacherGalleryEntry).id
+                : `gal-${out.length + 1}-${rawPayload.slice(0, 8)}`,
+            rawPayload,
+            project: decoded,
+          });
+        }
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function saveTeacherGallery(entries: TeacherGalleryEntry[]): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(
+      TEACHER_GALLERY_STORAGE_KEY,
+      JSON.stringify(entries.map((e) => ({ id: e.id, rawPayload: e.rawPayload }))),
+    );
+  } catch {
+    // Ignore quota errors
+  }
+}

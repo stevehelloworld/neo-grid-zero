@@ -11,6 +11,7 @@ import {
   Radio,
   Send,
   Sparkles,
+  Trophy,
   Unlock,
   Volume2,
   VolumeX,
@@ -19,10 +20,11 @@ import { sound } from '../../engine/audio/synth';
 import { buildJoinUrl, ChaosPayload, StudentSnapshot, TransportStatus } from '../../engine/classroom/types';
 import { Lang, t } from '../../engine/i18n/text';
 import { PhaseId } from '../../game/types';
+import { ShowcaseGallery } from './ShowcaseGallery';
 import { StudentSpotlight } from './StudentSpotlight';
 import { TeacherDashboard } from './TeacherDashboard';
 
-export type TeacherTab = 'dashboard' | 'projector' | 'spotlight';
+export type TeacherTab = 'dashboard' | 'projector' | 'spotlight' | 'gallery';
 
 export interface TeacherStudioProps {
   roomCode: string;
@@ -156,6 +158,18 @@ export const TeacherStudio: React.FC<TeacherStudioProps> = ({
             <Sparkles size={14} />
             <span>{t({ en: 'Spotlight', zh: '學生投影' }, lang)}</span>
           </button>
+
+          <button
+            type="button"
+            className={`teacher-tab ${tab === 'gallery' ? 'active' : ''}`}
+            onClick={() => {
+              sound.click();
+              setTab('gallery');
+            }}
+          >
+            <Trophy size={14} />
+            <span>{t({ en: 'Demo Day', zh: '期末展示牆' }, lang)}</span>
+          </button>
         </nav>
 
         <div className="teacher-topbar-right">
@@ -230,6 +244,8 @@ export const TeacherStudio: React.FC<TeacherStudioProps> = ({
             lang={lang}
           />
         )}
+
+        {tab === 'gallery' && <ShowcaseGallery lang={lang} />}
 
         {tab === 'projector' && (
           <div className={`projector-stage-wrap ${hideAnswers ? 'projector-hide-answers' : ''}`}>
