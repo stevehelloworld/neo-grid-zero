@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowUp,
   BookOpen,
+  Brain,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -53,13 +54,14 @@ import { ChallengesAndDebugView, PvpDuelView } from './ActivitiesHub';
 import { BattleLogPanel, BossStrategyCard } from './BattleInspector';
 import { CapstoneArenaCanvas } from './CapstoneArenaCanvas';
 import { FlowchartCanvas } from './FlowchartCanvas';
+import { MlLabView } from './MlLabView';
 
 export interface CapstoneStudioProps {
   project: CapstoneProject;
   onChangeProject: (next: CapstoneProject) => void;
   onBackToMap: () => void;
   onPreviewShowcase: (project: CapstoneProject) => void;
-  initialStep?: 'plan' | 'arena' | 'challenges' | 'pvp';
+  initialStep?: 'plan' | 'arena' | 'challenges' | 'pvp' | 'ml';
   initialRival?: CapstoneProject | null;
   onConsumeInitialNav?: () => void;
   lang: Lang;
@@ -130,7 +132,7 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
   lang,
   onToggleLang,
 }) => {
-  const [step, setStep] = useState<'plan' | 'arena' | 'challenges' | 'pvp'>(
+  const [step, setStep] = useState<'plan' | 'arena' | 'challenges' | 'pvp' | 'ml'>(
     () => initialStep ?? 'plan',
   );
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(
@@ -348,6 +350,42 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
     setPulseKey((k) => k + 1);
   };
 
+  const handleApplyMlCode = (
+    slotId: CapstoneLoadoutSlotId,
+    code: string,
+    nodes?: FlowRuleNode[],
+  ) => {
+    sound.missionClear();
+    const nextNodes = nodes ?? project.nodes;
+    const now = Date.now();
+    setLoadouts((prev) => ({
+      activeSlot: slotId,
+      slots: {
+        ...prev.slots,
+        [prev.activeSlot]: {
+          code: project.code,
+          nodes: project.nodes,
+          defaultAction: project.defaultAction,
+          savedAt: now,
+        },
+        [slotId]: {
+          code,
+          nodes: nextNodes,
+          defaultAction: project.defaultAction,
+          savedAt: now,
+        },
+      },
+    }));
+    onChangeProject({
+      ...project,
+      code,
+      nodes: nextNodes,
+      updatedAt: now,
+    });
+    setTurnIdx(0);
+    setPulseKey((k) => k + 1);
+  };
+
   const renderLoadoutBar = () => {
     const slotDefs: Array<{ id: CapstoneLoadoutSlotId; label: { en: string; zh: string } }> = [
       { id: 'main', label: { en: 'Slot A · Standard', zh: 'A 標準主力' } },
@@ -521,6 +559,17 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
           >
             <Zap size={13} />
             <span>{lang === 'zh-Hant' ? '4 1v1 擂台' : '4 1v1 PvP'}</span>
+          </button>
+          <button
+            type="button"
+            className={`hud-step ${step === 'ml' ? 'current' : ''}`}
+            onClick={() => {
+              sound.click();
+              setStep('ml');
+            }}
+          >
+            <Brain size={13} />
+            <span>{lang === 'zh-Hant' ? '5 AI 訓練室' : '5 ML Lab'}</span>
           </button>
         </nav>
 
@@ -1149,7 +1198,7 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
           onJumpToPvp={() => setStep('pvp')}
           lang={lang}
         />
-      ) : (
+      ) : step === 'pvp' ? (
         <PvpDuelView
           project={project}
           onChangeCode={(next) => updateProject({ code: next })}
@@ -1164,6 +1213,13 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
             })
           }
           onBackToCode={() => setStep('arena')}
+          lang={lang}
+        />
+      ) : (
+        <MlLabView
+          project={project}
+          loadoutBar={renderLoadoutBar()}
+          onApplyToSlot={handleApplyMlCode}
           lang={lang}
         />
       )}
@@ -1289,10 +1345,10 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
                       : 'Use Slot A/B loadouts to hit RANK S, clear 4 Boss Mutators, earn 8 permanent medals, and solve 6 Debug Clinic bugs.'}
                   </li>
                   <li>
-                    <strong>{lang === 'zh-Hant' ? '第 3 週（5 關道館 & 全班淘汰賽）' : 'Week 3 (5-Rival Gym & Class Cup)'}：</strong>
+                    <strong>{lang === 'zh-Hant' ? '第 3 週（5 關道館 & AI 訓練室 & 淘汰賽）' : 'Week 3 (5-Rival Gym, ML Lab & Class Cup)'}：</strong>
                     {lang === 'zh-Hant'
-                      ? '切到 C 槽在 1v1 擂台邊看對手程式碼邊改寫反制，打贏 5 位 AI 道館後交網址打全班循環賽 & 單淘汰冠軍盃！'
-                      : 'Switch to Slot C to scout and counter all 5 AI gym rivals live, then compete in the Class Round-Robin & Knockout Cup!'}
+                      ? '切到 C 槽在 1v1 擂台邊看對手邊寫反制，或進「5 AI 訓練室」體驗演化調參、線性權重、決策熱力圖與 Train/Test 過擬合診斷！'
+                      : 'Tune Slot C in 1v1 PvP or enter 5 ML Lab to experiment with Evolutionary Search, Linear Weights, Heatmaps & Overfitting audits!'}
                   </li>
                 </ul>
               </div>

@@ -365,7 +365,7 @@ export function createDefaultCapstoneProject(lang: Lang = 'zh-Hant'): CapstonePr
 
 const VALID_MOVES = new Set<string>(['STRIKE', 'OVERDRIVE', 'SHIELD', 'CHARGE']);
 
-interface ResolvedAction {
+export interface ResolvedAction {
   move: CapstoneMove;
   validMove: boolean;
   playerDmg: number;
@@ -376,7 +376,7 @@ interface ResolvedAction {
   noteZh: string;
 }
 
-function resolveMoveAction(rawMove: string, energy: number, hp: number): ResolvedAction {
+export function resolveMoveAction(rawMove: string, energy: number, hp: number): ResolvedAction {
   const validMove = VALID_MOVES.has(rawMove);
   const move: CapstoneMove = validMove ? (rawMove as CapstoneMove) : 'STRIKE';
 
