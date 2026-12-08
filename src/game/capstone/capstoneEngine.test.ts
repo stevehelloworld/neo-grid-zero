@@ -14,8 +14,10 @@ import {
   evaluateDebugCase,
   exportGalleryCsv,
   matchFlowchartNode,
+  parseClassGalleryJson,
   parseShowcaseBatchInput,
   predictBossNextAttack,
+  serializeClassGalleryJson,
   simulateCapstoneBoss,
   simulateCapstonePvp,
 } from './capstoneEngine';
@@ -153,6 +155,18 @@ describe('Capstone engine, flowchart compiler & showcase codec', () => {
     const enSamples = createSampleGalleryProjects('en');
     const allIds = new Set([...samples, ...enSamples].map((s) => s.id));
     expect(allIds.size).toBe(4);
+
+    // serializeClassGalleryJson -> parseClassGalleryJson round-trip + deduplication
+    const jsonText = serializeClassGalleryJson([...samples, ...enSamples, samples[0]], 'AP CSA 302');
+    const rawParsed = JSON.parse(jsonText) as { version: number; className: string; entries: Array<{ mechName?: string; author?: string }> };
+    expect(rawParsed.version).toBe(1);
+    expect(rawParsed.className).toBe('AP CSA 302');
+    expect(rawParsed.entries[0].mechName).toBe('BYTE-VANGUARD');
+
+    const roundTripped = parseClassGalleryJson(jsonText);
+    expect(roundTripped.className).toBe('AP CSA 302');
+    expect(roundTripped.entries).toHaveLength(4);
+    expect(new Set(roundTripped.entries.map((e) => e.id)).size).toBe(4);
   });
 
   it('predicts boss attacks and diagnoses win, unshielded heavy defeat, and Overclock KO', () => {

@@ -1,8 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   Download,
+  FileDown,
+  FileUp,
+  Globe,
+  Link2,
   MessageSquareText,
   Pause,
   Play,
@@ -21,10 +26,13 @@ import {
   createSampleGalleryProjects,
   evaluateCapstoneAllBosses,
   exportGalleryCsv,
+  fetchPublishedClassGallery,
   formatRuleExpression,
   loadTeacherGallery,
+  parseClassGalleryJson,
   parseShowcaseBatchInput,
   saveTeacherGallery,
+  serializeClassGalleryJson,
   simulateCapstonePvp,
   TeacherGalleryEntry,
 } from '../../game/capstone/capstoneEngine';
@@ -36,6 +44,7 @@ import { FlowchartCanvas } from '../capstone/FlowchartCanvas';
 
 export interface ShowcaseGalleryProps {
   lang: Lang;
+  readOnly?: boolean;
 }
 
 interface RankedGalleryItem {
@@ -45,11 +54,15 @@ interface RankedGalleryItem {
   rankPosition: number;
 }
 
-export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang }) => {
+export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang, readOnly = false }) => {
   const [entries, setEntries] = useState<TeacherGalleryEntry[]>(() => loadTeacherGallery());
+  const [siteEntries, setSiteEntries] = useState<TeacherGalleryEntry[]>([]);
+  const [siteClassName, setSiteClassName] = useState<string | null>(null);
   const [batchText, setBatchText] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
+  const [copiedGalleryUrl, setCopiedGalleryUrl] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [stageMode, setStageMode] = useState<'solo' | 'pvp'>('solo');
   const [leftPvpId, setLeftPvpId] = useState<string | null>(null);
   const [rightPvpId, setRightPvpId] = useState<string | null>(null);
@@ -65,8 +78,27 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang }) => {
   const turnDurationMs = speed === 0.5 ? 2100 : speed === 2 ? 680 : 1250;
 
   useEffect(() => {
-    saveTeacherGallery(entries);
-  }, [entries]);
+    if (!readOnly) {
+      saveTeacherGallery(entries);
+    }
+  }, [entries, readOnly]);
+
+  useEffect(() => {
+    let active = true;
+    fetchPublishedClassGallery().then((pub) => {
+      if (!active) return;
+      setSiteEntries(pub.entries);
+      setSiteClassName(pub.className ?? null);
+      if (readOnly) {
+        setEntries(pub.entries.length > 0 ? pub.entries : loadTeacherGallery());
+      } else if (pub.entries.length > 0) {
+        setEntries((prev) => (prev.length === 0 ? pub.entries : prev));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [readOnly]);
 
   const rankedItems = useMemo<RankedGalleryItem[]>(() => {
     const evaluated = entries.map((entry) => ({
@@ -250,6 +282,118 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang }) => {
     URL.revokeObjectURL(url);
   };
 
+  const handleExportJson = () => {
+    if (rankedItems.length === 0) return;
+    sound.click();
+    const jsonText = serializeClassGalleryJson(
+      rankedItems.map((it) => it.entry),
+      siteClassName ?? 'AP CSA Capstone Showcase',
+    );
+    const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'class-gallery.json';
+    a.click();
+    URL.revokeObjectURL(url);
+    flashNotice(
+      t(
+        {
+          en: 'Downloaded class-gallery.json! Save to backup or commit into public/class-gallery.json to publish on the site.',
+          zh: '已下載 class-gallery.json！可做跨電腦備份，或放進專案 public/class-gallery.json 永遠存在網站上。',
+        },
+        lang,
+      ),
+    );
+  };
+
+  const handleImportJsonFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parseClassGalleryJson(text);
+      if (parsed.entries.length === 0) {
+        sound.hitError();
+        flashNotice(
+          t(
+            {
+              en: 'No valid showcase entries found inside that file.',
+              zh: '檔案內找不到有效的學生機甲作品，請確認是否為 class-gallery.json。',
+            },
+            lang,
+          ),
+        );
+        return;
+      }
+      sound.breachSuccess();
+      const existingPayloads = new Set(entries.map((it) => it.rawPayload));
+      const added = parsed.entries.filter((it) => !existingPayloads.has(it.rawPayload));
+      if (added.length > 0) {
+        setEntries((prev) => [...prev, ...added]);
+        setSelectedId(added[0].id);
+      } else {
+        setSelectedId(parsed.entries[0].id);
+      }
+      flashNotice(
+        t(
+          {
+            en: `Loaded ${added.length} new entry(s) from ${file.name}.`,
+            zh: `已從 ${file.name} 匯入 ${added.length} 件新作品（原有作品皆保留）。`,
+          },
+          lang,
+        ),
+      );
+    } catch {
+      sound.hitError();
+    }
+  };
+
+  const handleLoadSiteEntries = () => {
+    if (siteEntries.length === 0) return;
+    sound.breachSuccess();
+    const existingPayloads = new Set(entries.map((e) => e.rawPayload));
+    const added = siteEntries.filter((e) => !existingPayloads.has(e.rawPayload));
+    if (added.length > 0) {
+      setEntries((prev) => [...prev, ...added]);
+      setSelectedId(added[0].id);
+    } else {
+      setSelectedId(siteEntries[0].id);
+    }
+    flashNotice(
+      t(
+        {
+          en: `Synced ${added.length} published entry(s) from website.`,
+          zh: `已從網站內建展示牆同步 ${added.length} 件作品。`,
+        },
+        lang,
+      ),
+    );
+  };
+
+  const handleCopyPublicGalleryUrl = async () => {
+    if (typeof window === 'undefined') return;
+    const publicUrl = `${window.location.origin}${window.location.pathname}?view=gallery`;
+    try {
+      await navigator.clipboard.writeText(publicUrl);
+      sound.click();
+      setCopiedGalleryUrl(true);
+      window.setTimeout(() => setCopiedGalleryUrl(false), 2000);
+      flashNotice(
+        t(
+          {
+            en: 'Copied public class gallery URL (?view=gallery)!',
+            zh: '已複製公開展示牆網址（?view=gallery）！',
+          },
+          lang,
+        ),
+      );
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
   const handleStep = (delta: -1 | 1) => {
     if (rankedItems.length === 0) return;
     sound.click();
@@ -279,80 +423,167 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang }) => {
 
   return (
     <div className="sg-shell">
-      {/* Batch Import Panel */}
-      <section className="capstone-card sg-import-card" aria-label="Import Student Showcase Links">
-        <div className="capstone-card-head">
-          <span className="mono">
-            {t({ en: 'DEMO DAY // BATCH IMPORT SHOWCASE LINKS', zh: '期末展示牆 // 整批匯入學生展示網址' }, lang)}
-          </span>
-          <span className="capstone-hint-tag mono">
-            {rankedItems.length} {t({ en: 'projects', zh: '件作品' }, lang)}
-          </span>
-        </div>
-
-        <p className="sg-import-help">
-          {t(
-            {
-              en: 'Paste all student ?showcase=... URLs gathered from Google Form / Classroom (one per line) to build a live class leaderboard and presentation stage.',
-              zh: '把學生在表單或 Classroom 貼上的 ?showcase=... 展示網址整欄複製貼到下方（一行一個），系統會自動計算 3 關總分、排出排行榜並依序上台投影展示！',
-            },
-            lang,
-          )}
-        </p>
-
-        <textarea
-          className="sg-textarea mono"
-          rows={3}
-          value={batchText}
-          onChange={(e) => setBatchText(e.target.value)}
-          placeholder={t(
-            {
-              en: 'Paste student showcase URLs here (one per line)…',
-              zh: '將學生交來的 https://stevehelloworld.github.io/neo-grid-zero/?showcase=... 網址整批貼在這裡…',
-            },
-            lang,
-          )}
-        />
-
-        <div className="sg-toolbar">
-          <button type="button" className="tac-btn primary" onClick={handleBatchImport}>
-            <Plus size={14} />
-            <span>{t({ en: 'Import Links', zh: '批次匯入作品' }, lang)}</span>
-          </button>
-          <button type="button" className="tac-btn lime" onClick={handleLoadSamples}>
-            <Sparkles size={14} />
-            <span>{t({ en: 'Load 2 Demo Entries', zh: '載入 2 組示範對比' }, lang)}</span>
-          </button>
-          <button
-            type="button"
-            className="tac-btn ghost"
-            disabled={rankedItems.length === 0}
-            onClick={handleExportCsv}
-          >
-            <Download size={14} />
-            <span>{t({ en: 'Export CSV', zh: '匯出成績 CSV' }, lang)}</span>
-          </button>
-          <button
-            type="button"
-            className="tac-btn ghost"
-            disabled={entries.length === 0}
-            onClick={() => {
-              sound.click();
-              setEntries([]);
-              setSelectedId(null);
-            }}
-          >
-            <Trash2 size={14} />
-            <span>{t({ en: 'Clear All', zh: '清空名單' }, lang)}</span>
-          </button>
-        </div>
-
-        {notice && (
-          <div className="td-toast" role="status">
-            {notice}
+      {readOnly ? (
+        <section className="capstone-card sg-public-banner" aria-label="Public Class Gallery Header">
+          <div className="capstone-card-head">
+            <span className="mono">
+              <Globe size={13} style={{ verticalAlign: '-2px', marginRight: 6 }} />
+              {siteClassName
+                ? `${siteClassName} // `
+                : ''}
+              {t({ en: 'CLASS CAPSTONE SHOWCASE', zh: 'AP CSA 全班期末機甲展示牆' }, lang)}
+            </span>
+            <span className="capstone-hint-tag mono">
+              {rankedItems.length} {t({ en: 'projects', zh: '件作品' }, lang)}
+            </span>
           </div>
-        )}
-      </section>
+          <p className="sg-import-help" style={{ margin: 0 }}>
+            {t(
+              {
+                en: 'Inspect any student mecha’s flowchart, Java code, Boss battles, or launch a 1v1 tournament match below.',
+                zh: '點擊排行榜任一位同學機甲，即可查看流程圖、Java 程式碼與實戰紀錄，也能切換上方「全班 1v1 擂台賽」雙人對決！',
+              },
+              lang,
+            )}
+          </p>
+        </section>
+      ) : (
+        /* Batch Import Panel */
+        <section className="capstone-card sg-import-card" aria-label="Import Student Showcase Links">
+          <div className="capstone-card-head">
+            <span className="mono">
+              {t({ en: 'DEMO DAY // BATCH IMPORT SHOWCASE LINKS', zh: '期末展示牆 // 整批匯入學生展示網址' }, lang)}
+            </span>
+            <span className="capstone-hint-tag mono">
+              {rankedItems.length} {t({ en: 'projects', zh: '件作品' }, lang)}
+            </span>
+          </div>
+
+          <p className="sg-import-help">
+            {t(
+              {
+                en: 'Paste all student ?showcase=... URLs gathered from Google Form / Classroom (one per line) to build a live class leaderboard and presentation stage.',
+                zh: '把學生在表單或 Classroom 貼上的 ?showcase=... 展示網址整欄複製貼到下方（一行一個），系統會自動計算 3 關總分、排出排行榜並依序上台投影展示！',
+              },
+              lang,
+            )}
+          </p>
+
+          <textarea
+            className="sg-textarea mono"
+            rows={3}
+            value={batchText}
+            onChange={(e) => setBatchText(e.target.value)}
+            placeholder={t(
+              {
+                en: 'Paste student showcase URLs here (one per line)…',
+                zh: '將學生交來的 https://stevehelloworld.github.io/neo-grid-zero/?showcase=... 網址整批貼在這裡…',
+              },
+              lang,
+            )}
+          />
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json,text/plain"
+            style={{ display: 'none' }}
+            onChange={handleImportJsonFile}
+          />
+
+          <div className="sg-toolbar">
+            <button type="button" className="tac-btn primary" onClick={handleBatchImport}>
+              <Plus size={14} />
+              <span>{t({ en: 'Import Links', zh: '批次匯入作品' }, lang)}</span>
+            </button>
+            <button type="button" className="tac-btn lime" onClick={handleLoadSamples}>
+              <Sparkles size={14} />
+              <span>{t({ en: 'Load 2 Demo Entries', zh: '載入 2 組示範對比' }, lang)}</span>
+            </button>
+            {siteEntries.length > 0 && (
+              <button type="button" className="tac-btn ghost" onClick={handleLoadSiteEntries}>
+                <Globe size={14} />
+                <span>
+                  {t(
+                    {
+                      en: `Sync Site Roster (${siteEntries.length})`,
+                      zh: `載入網站內建名單 (${siteEntries.length})`,
+                    },
+                    lang,
+                  )}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="tac-btn ghost"
+              disabled={rankedItems.length === 0}
+              onClick={handleExportJson}
+            >
+              <FileDown size={14} />
+              <span>{t({ en: 'Export Class (.json)', zh: '匯出班級檔 (.json)' }, lang)}</span>
+            </button>
+            <button
+              type="button"
+              className="tac-btn ghost"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <FileUp size={14} />
+              <span>{t({ en: 'Import Class (.json)', zh: '匯入班級檔 (.json)' }, lang)}</span>
+            </button>
+            <button
+              type="button"
+              className="tac-btn ghost"
+              onClick={handleCopyPublicGalleryUrl}
+            >
+              {copiedGalleryUrl ? <Check size={14} /> : <Link2 size={14} />}
+              <span>
+                {copiedGalleryUrl
+                  ? t({ en: 'Copied Link', zh: '已複製公開連結' }, lang)
+                  : t({ en: 'Public Gallery URL', zh: '複製公開展示牆網址' }, lang)}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="tac-btn ghost"
+              disabled={rankedItems.length === 0}
+              onClick={handleExportCsv}
+            >
+              <Download size={14} />
+              <span>{t({ en: 'Export CSV', zh: '匯出成績 CSV' }, lang)}</span>
+            </button>
+            <button
+              type="button"
+              className="tac-btn ghost"
+              disabled={entries.length === 0}
+              onClick={() => {
+                sound.click();
+                setEntries([]);
+                setSelectedId(null);
+              }}
+            >
+              <Trash2 size={14} />
+              <span>{t({ en: 'Clear All', zh: '清空名單' }, lang)}</span>
+            </button>
+          </div>
+
+          <p className="sg-site-hint">
+            {t(
+              {
+                en: 'Tip: Download class-gallery.json to move across computers anytime, or place it at public/class-gallery.json in the repo so ?view=gallery serves the whole class permanently.',
+                zh: '💾 永久存到網站技巧：按「匯出班級檔 (.json)」備份帶走；若想永遠存在網站上讓學生打開 ?view=gallery 就能看，只要把下載的 class-gallery.json 放進專案 public/class-gallery.json 重新部署即可！',
+              },
+              lang,
+            )}
+          </p>
+
+          {notice && (
+            <div className="td-toast" role="status">
+              {notice}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Main Split: Leaderboard + Stage */}
       {rankedItems.length === 0 ? (
@@ -593,18 +824,20 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang }) => {
                         ))}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      className="sg-del-btn"
-                      aria-label={`Remove ${item.project.mechName}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        sound.click();
-                        setEntries((prev) => prev.filter((x) => x.id !== item.entry.id));
-                      }}
-                    >
-                      <X size={13} />
-                    </button>
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        className="sg-del-btn"
+                        aria-label={`Remove ${item.project.mechName}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          sound.click();
+                          setEntries((prev) => prev.filter((x) => x.id !== item.entry.id));
+                        }}
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
                   </div>
                 );
               })}
@@ -772,19 +1005,21 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang }) => {
                 />
               </div>
 
-              <div className="capstone-card sg-qa-card">
-                <div className="capstone-card-head">
-                  <span className="mono">
-                    <MessageSquareText size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
-                    {t({ en: 'TEACHER 1-MIN ORAL PROMPTS', zh: '老師上台口試提問小抄' }, lang)}
-                  </span>
+              {!readOnly && (
+                <div className="capstone-card sg-qa-card">
+                  <div className="capstone-card-head">
+                    <span className="mono">
+                      <MessageSquareText size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+                      {t({ en: 'TEACHER 1-MIN ORAL PROMPTS', zh: '老師上台口試提問小抄' }, lang)}
+                    </span>
+                  </div>
+                  <ul className="sg-qa-list">
+                    {oralPrompts.map((q, idx) => (
+                      <li key={idx}>{t(q, lang)}</li>
+                    ))}
+                  </ul>
                 </div>
-                <ul className="sg-qa-list">
-                  {oralPrompts.map((q, idx) => (
-                    <li key={idx}>{t(q, lang)}</li>
-                  ))}
-                </ul>
-              </div>
+              )}
 
               <div className="showcase-detail-grid">
                 <div className="capstone-card">

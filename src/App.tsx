@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { Lock, LogOut, Radio } from 'lucide-react';
+import { ArrowLeft, Globe, Lock, LogOut, Radio } from 'lucide-react';
 import { sound } from './engine/audio/synth';
 import { StudentRoomClient, TeacherRoomHost } from './engine/classroom/roomSync';
 import {
@@ -47,6 +47,7 @@ const Ch09Mission = lazy(() => import('./ui/missions/Ch09Mission').then((m) => (
 const TeacherStudio = lazy(() => import('./ui/teacher/TeacherStudio').then((m) => ({ default: m.TeacherStudio })));
 const CapstoneStudio = lazy(() => import('./ui/capstone/CapstoneStudio').then((m) => ({ default: m.CapstoneStudio })));
 const CapstoneShowcase = lazy(() => import('./ui/capstone/CapstoneShowcase').then((m) => ({ default: m.CapstoneShowcase })));
+const ShowcaseGallery = lazy(() => import('./ui/teacher/ShowcaseGallery').then((m) => ({ default: m.ShowcaseGallery })));
 
 const STUDENT_PROFILE_KEY = 'neo-grid-student-profile';
 const TEACHER_ROOM_KEY = 'neo-grid-teacher-room';
@@ -118,14 +119,20 @@ function resolveTeacherRoomCode(urlRoom: string): string {
 
 function parseInitialParams() {
   if (typeof window === 'undefined') {
-    return { role: 'student' as const, urlRoom: '', initialShowcase: null as CapstoneProject | null };
+    return {
+      role: 'student' as const,
+      urlRoom: '',
+      initialShowcase: null as CapstoneProject | null,
+      viewGallery: false,
+    };
   }
   const params = new URLSearchParams(window.location.search);
   const role = params.get('role') === 'teacher' ? ('teacher' as const) : ('student' as const);
   const urlRoom = normalizeRoomCode(params.get('room') ?? '');
   const rawShowcase = params.get('showcase') ?? '';
   const initialShowcase = rawShowcase ? decodeShowcasePayload(rawShowcase) : null;
-  return { role, urlRoom, initialShowcase };
+  const viewGallery = params.get('view') === 'gallery';
+  return { role, urlRoom, initialShowcase, viewGallery };
 }
 
 export const App: React.FC = () => {
@@ -134,8 +141,12 @@ export const App: React.FC = () => {
 
   const [role, setRole] = useState<'student' | 'teacher'>(initialParams.current.role);
   const [state, setState] = useState<CampaignState>(() => loadCampaignState());
-  const [activeView, setActiveView] = useState<'campaign' | 'capstone' | 'showcase'>(() =>
-    initialParams.current.initialShowcase ? 'showcase' : 'campaign',
+  const [activeView, setActiveView] = useState<'campaign' | 'capstone' | 'showcase' | 'gallery'>(() =>
+    initialParams.current.initialShowcase
+      ? 'showcase'
+      : initialParams.current.viewGallery
+        ? 'gallery'
+        : 'campaign',
   );
   const [capstoneProject, setCapstoneProject] = useState<CapstoneProject>(() =>
     loadCapstoneProject(loadCampaignState().lang),
@@ -703,6 +714,52 @@ export const App: React.FC = () => {
           }}
           projectorContent={renderMissionStage(true)}
         />
+        </Suspense>
+      ) : activeView === 'gallery' ? (
+        <Suspense fallback={<div className="loading-stage mono">LOADING CLASS GALLERY…</div>}>
+          <div className="sg-public-shell">
+            <header className="topbar capstone-topbar">
+              <div className="topbar-left">
+                <button
+                  type="button"
+                  className="hud-btn hud-back-btn"
+                  onClick={() => {
+                    sound.click();
+                    if (typeof window !== 'undefined') {
+                      window.history.replaceState({}, '', window.location.pathname);
+                    }
+                    setActiveView('campaign');
+                    setActiveChapterId(null);
+                  }}
+                >
+                  <ArrowLeft size={14} />
+                  <span>{state.lang === 'zh-Hant' ? '返回地圖' : 'Back to Map'}</span>
+                </button>
+                <div className="topbar-mission-title">
+                  <span className="topbar-ch-num mono">SHOWCASE</span>
+                  <span className="topbar-ch-name">
+                    {state.lang === 'zh-Hant' ? '全班期末機甲展示牆' : 'NEO-GRID CLASS GALLERY'}
+                  </span>
+                </div>
+              </div>
+              <div className="topbar-right">
+                <button
+                  type="button"
+                  className="hud-btn quiet-util"
+                  onClick={() => {
+                    sound.click();
+                    setState((p) => ({ ...p, lang: p.lang === 'en' ? 'zh-Hant' : 'en' }));
+                  }}
+                >
+                  <Globe size={14} />
+                  <span>{state.lang === 'en' ? 'EN / 繁' : '繁 / EN'}</span>
+                </button>
+              </div>
+            </header>
+            <main className="sg-public-main">
+              <ShowcaseGallery lang={state.lang} readOnly />
+            </main>
+          </div>
         </Suspense>
       ) : activeView === 'showcase' && showcaseProject ? (
         <Suspense fallback={<div className="loading-stage mono">LOADING SHOWCASE…</div>}>

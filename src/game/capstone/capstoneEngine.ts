@@ -1133,6 +1133,123 @@ export function saveTeacherGallery(entries: TeacherGalleryEntry[]): void {
   }
 }
 
+export interface PublishedClassGallery {
+  version: 1;
+  className: string;
+  updatedAt: string;
+  entries: Array<{
+    id?: string;
+    mechName?: string;
+    author?: string;
+    rawPayload: string;
+  }>;
+}
+
+export function serializeClassGalleryJson(
+  entries: TeacherGalleryEntry[],
+  className = 'AP CSA Capstone Showcase',
+): string {
+  const payload: PublishedClassGallery = {
+    version: 1,
+    className,
+    updatedAt: new Date().toISOString(),
+    entries: entries.map((e) => ({
+      id: e.id,
+      mechName: e.project.mechName,
+      author: e.project.author,
+      rawPayload: e.rawPayload,
+    })),
+  };
+  return JSON.stringify(payload, null, 2);
+}
+
+export function parseClassGalleryJson(rawText: string): {
+  entries: TeacherGalleryEntry[];
+  className?: string;
+  invalidCount: number;
+} {
+  const trimmed = rawText.trim();
+  if (!trimmed) return { entries: [], invalidCount: 0 };
+
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    const rawList = Array.isArray(parsed)
+      ? parsed
+      : parsed &&
+          typeof parsed === 'object' &&
+          'entries' in parsed &&
+          Array.isArray((parsed as PublishedClassGallery).entries)
+        ? (parsed as PublishedClassGallery).entries
+        : null;
+
+    if (rawList) {
+      const className =
+        parsed &&
+        typeof parsed === 'object' &&
+        'className' in parsed &&
+        typeof (parsed as PublishedClassGallery).className === 'string'
+          ? (parsed as PublishedClassGallery).className
+          : undefined;
+
+      const out: TeacherGalleryEntry[] = [];
+      const seen = new Set<string>();
+      let invalidCount = 0;
+
+      for (const item of rawList) {
+        const candidate =
+          typeof item === 'string'
+            ? item
+            : item &&
+                typeof item === 'object' &&
+                'rawPayload' in item &&
+                typeof (item as { rawPayload?: unknown }).rawPayload === 'string'
+              ? (item as { rawPayload: string }).rawPayload
+              : '';
+        if (!candidate) {
+          invalidCount++;
+          continue;
+        }
+        const match = candidate.match(/[?&]showcase=([A-Za-z0-9_-]+)/);
+        const rawPayload = match?.[1] ? decodeURIComponent(match[1]) : candidate.trim();
+        if (!rawPayload || seen.has(rawPayload)) continue;
+        const decoded = decodeShowcasePayload(rawPayload);
+        if (!decoded) {
+          invalidCount++;
+          continue;
+        }
+        seen.add(rawPayload);
+        out.push({
+          id: makeGalleryEntryId(rawPayload),
+          rawPayload,
+          project: decoded,
+        });
+      }
+      return { entries: out, className, invalidCount };
+    }
+  } catch {
+    // Fallback to raw showcase URL / token batch parser
+  }
+
+  const batch = parseShowcaseBatchInput(rawText);
+  return { entries: batch.entries, invalidCount: batch.invalidCount };
+}
+
+export async function fetchPublishedClassGallery(
+  url = './class-gallery.json',
+): Promise<{ entries: TeacherGalleryEntry[]; className?: string }> {
+  if (typeof fetch === 'undefined') return { entries: [] };
+  try {
+    const sep = url.includes('?') ? '&' : '?';
+    const res = await fetch(`${url}${sep}t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) return { entries: [] };
+    const text = await res.text();
+    const parsed = parseClassGalleryJson(text);
+    return { entries: parsed.entries, className: parsed.className };
+  } catch {
+    return { entries: [] };
+  }
+}
+
 // =============================================================================
 // Extended Classroom Activities: 6 Challenges, 4 Debug Cases, 1v1 PvP & Rivals
 // =============================================================================
