@@ -88,9 +88,9 @@ export const FlowchartCanvas: React.FC<FlowchartCanvasProps> = ({
         {/* START pill */}
         <g transform={`translate(${diaCx}, ${startY})`}>
           <rect
-            x={-96}
+            x={-130}
             y={-18}
-            width={192}
+            width={260}
             height={36}
             rx={18}
             fill="rgba(0, 240, 255, 0.14)"
@@ -103,7 +103,7 @@ export const FlowchartCanvas: React.FC<FlowchartCanvasProps> = ({
             textAnchor="middle"
             className="fc-mono-text"
             fill="#cffafe"
-            fontSize={11.5}
+            fontSize={10}
             fontWeight={700}
           >
             START · decideMove(hp, bossHp, en, turn)
