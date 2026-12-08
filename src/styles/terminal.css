@@ -3975,6 +3975,8 @@ p {
 .capstone-shell,
 .showcase-shell {
   min-height: 100vh;
+  max-width: 100%;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   background: #060b14;
@@ -5935,6 +5937,16 @@ p {
 @media (max-width: 1180px) {
   .capstone-challenge-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .capstone-topbar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .capstone-topbar .topbar-steps {
+    order: 3;
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: center;
   }
 }
 

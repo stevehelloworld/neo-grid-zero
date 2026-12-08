@@ -231,8 +231,8 @@ export const MlLabView: React.FC<MlLabViewProps> = ({
     const label = slotId === 'main' ? 'A' : slotId === 'trial' ? 'B' : 'C';
     const msg =
       lang === 'zh-Hant'
-        ? `✓ 已套用至戰術槽 ${label}！可直接切回「2 實戰」或「4 1v1 擂台」開打`
-        : `✓ Applied to Slot ${label}! Jump to Step 2 or Step 4 to battle.`;
+        ? `已套用至戰術槽 ${label}！可直接切回「2 實戰」或「4 1v1 擂台」開打`
+        : `Applied to Slot ${label}! Jump to Step 2 or Step 4 to battle.`;
     setAppliedMsg(msg);
     window.setTimeout(() => {
       setAppliedMsg((prev) => (prev === msg ? null : prev));
