@@ -129,21 +129,39 @@ export function toJValue(v: number | string | boolean): JValue {
   return { type: Number.isInteger(v) ? 'int' : 'double', value: v };
 }
 
+export type CompiledProgram =
+  | { ok: true; ast: Stmt[] }
+  | { ok: false; errorResult: RunResult };
+
+export function compileProgram(source: string): CompiledProgram {
+  try {
+    return { ok: true, ast: parseSource(source) };
+  } catch (err) {
+    return { ok: false, errorResult: parseErrorResult(err) };
+  }
+}
+
+export function runCompiledMethod(
+  program: CompiledProgram,
+  methodName: string,
+  args: Array<number | string | boolean | JValue>,
+  options: RunOptions = {},
+): RunResult {
+  if (!program.ok) {
+    return program.errorResult;
+  }
+  const jArgs: JValue[] = args.map((a) =>
+    typeof a === 'object' && a !== null && 'type' in a ? a : toJValue(a),
+  );
+  const vm = new Evaluator(options);
+  return vm.executeMethod(program.ast, methodName, jArgs);
+}
+
 export function runMethodCall(
   source: string,
   methodName: string,
   args: Array<number | string | boolean | JValue>,
   options: RunOptions = {},
 ): RunResult {
-  let ast: Stmt[];
-  try {
-    ast = parseSource(source);
-  } catch (err) {
-    return parseErrorResult(err);
-  }
-  const jArgs: JValue[] = args.map((a) =>
-    typeof a === 'object' && a !== null && 'type' in a ? a : toJValue(a),
-  );
-  const vm = new Evaluator(options);
-  return vm.executeMethod(ast, methodName, jArgs);
+  return runCompiledMethod(compileProgram(source), methodName, args, options);
 }

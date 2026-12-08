@@ -72,10 +72,10 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang, readOnly
   const [tierIdx, setTierIdx] = useState(2); // Highlight Overlord or highest cleared tier
   const [turnIdx, setTurnIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState<0.5 | 1 | 2>(1);
+  const [speed, setSpeed] = useState<0.5 | 1 | 2 | 4>(1);
   const [pulseKey, setPulseKey] = useState(0);
 
-  const turnDurationMs = speed === 0.5 ? 2100 : speed === 2 ? 680 : 1250;
+  const turnDurationMs = speed === 0.5 ? 2100 : speed === 2 ? 680 : speed === 4 ? 260 : 1250;
 
   useEffect(() => {
     if (!readOnly) {
@@ -741,7 +741,7 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang, readOnly
                   className="capstone-pb-btn capstone-speed-btn mono"
                   onClick={() => {
                     sound.click();
-                    setSpeed((s) => (s === 1 ? 2 : s === 2 ? 0.5 : 1));
+                    setSpeed((s) => (s === 1 ? 2 : s === 2 ? 4 : s === 4 ? 0.5 : 1));
                   }}
                 >
                   {speed}x

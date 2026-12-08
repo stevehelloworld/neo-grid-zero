@@ -5448,6 +5448,33 @@ p {
   color: #e6effa;
 }
 
+.capstone-log-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.capstone-log-jumps {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.capstone-log-jumps .capstone-pb-btn {
+  padding: 2px 7px;
+  font-size: 11px;
+}
+
+.capstone-window-note {
+  font-size: 11px;
+  color: #7dd3fc;
+  background: rgba(0, 240, 255, 0.08);
+  border: 1px solid rgba(0, 240, 255, 0.25);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+
 .sg-public-main {
   width: min(1440px, 100%);
   margin: 0 auto;

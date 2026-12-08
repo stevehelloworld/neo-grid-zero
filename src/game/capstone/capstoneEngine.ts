@@ -1,5 +1,5 @@
 import { BiText, Lang } from '../../engine/i18n/text';
-import { RunResult, runMethodCall } from '../../engine/vm';
+import { compileProgram, runCompiledMethod, RunResult } from '../../engine/vm';
 
 export type CapstoneMove = 'STRIKE' | 'OVERDRIVE' | 'SHIELD' | 'CHARGE';
 export type CapstoneVar = 'hp' | 'bossHp' | 'energy' | 'turn' | 'turnMod3';
@@ -451,6 +451,7 @@ export function simulateCapstoneBoss(
   let totalDamageDealt = 0;
   const logs: CapstoneTurnLog[] = [];
   let lastRun: RunResult | undefined;
+  const compiled = compileProgram(code);
 
   for (let turn = 1; turn <= boss.maxTurns; turn++) {
     const startHp = hp;
@@ -458,7 +459,7 @@ export function simulateCapstoneBoss(
     const startEnergy = energy;
     const matchedNodeId = matchFlowchartNode(nodes, { hp, bossHp, energy, turn });
 
-    const run = runMethodCall(code, 'decideMove', [hp, bossHp, energy, turn], {
+    const run = runCompiledMethod(compiled, 'decideMove', [hp, bossHp, energy, turn], {
       maxSteps: 600,
     });
     lastRun = run;
@@ -1530,8 +1531,7 @@ export function evaluateDebugCase(
 // 1v1 Mecha PvP Simulator & Built-In AI Rivals
 // =============================================================================
 
-export const CAPSTONE_PVP_MAX_TURNS = 30;
-export const CAPSTONE_PVP_SUDDEN_DEATH_TURN = 13;
+export const CAPSTONE_PVP_MAX_TURNS = 999;
 
 export interface CapstonePvpTurnLog {
   turn: number;
@@ -1553,8 +1553,6 @@ export interface CapstonePvpTurnLog {
   rightDmgDealt: number;
   rightHealed: number;
   rightShielded: boolean;
-  suddenDeath: boolean;
-  burnDmg: number;
   note: BiText;
 }
 
@@ -1586,6 +1584,8 @@ export function simulateCapstonePvp(
   let leftError: { line: number; message: string } | undefined;
   let rightError: { line: number; message: string } | undefined;
   const logs: CapstonePvpTurnLog[] = [];
+  const leftCompiled = compileProgram(left.code);
+  const rightCompiled = compileProgram(right.code);
 
   for (let turn = 1; turn <= CAPSTONE_PVP_MAX_TURNS; turn++) {
     const lStartHp = leftHp;
@@ -1593,10 +1593,10 @@ export function simulateCapstonePvp(
     const lStartEn = leftEn;
     const rStartEn = rightEn;
 
-    const lRun = runMethodCall(left.code, 'decideMove', [leftHp, rightHp, leftEn, turn], {
+    const lRun = runCompiledMethod(leftCompiled, 'decideMove', [leftHp, rightHp, leftEn, turn], {
       maxSteps: 600,
     });
-    const rRun = runMethodCall(right.code, 'decideMove', [rightHp, leftHp, rightEn, turn], {
+    const rRun = runCompiledMethod(rightCompiled, 'decideMove', [rightHp, leftHp, rightEn, turn], {
       maxSteps: 600,
     });
 
@@ -1623,15 +1623,8 @@ export function simulateCapstonePvp(
       ? null
       : resolveMoveAction(String(rRun.returnValue!.value).trim().toUpperCase(), rightEn, rightHp);
 
-    const suddenDeath = turn >= CAPSTONE_PVP_SUDDEN_DEATH_TURN;
-    const sdStep = suddenDeath ? turn - (CAPSTONE_PVP_SUDDEN_DEATH_TURN - 1) : 0;
-    const sdAtkBonus = sdStep * 5;
-    const burnDmg = sdStep * 3;
-
-    const lRawHeal = lAct?.healed ?? 0;
-    const rRawHeal = rAct?.healed ?? 0;
-    const lHealed = suddenDeath ? Math.floor(lRawHeal / 2) : lRawHeal;
-    const rHealed = suddenDeath ? Math.floor(rRawHeal / 2) : rRawHeal;
+    const lHealed = lAct?.healed ?? 0;
+    const rHealed = rAct?.healed ?? 0;
     leftHp = Math.min(CAPSTONE_PLAYER_MAX_HP, leftHp + lHealed);
     rightHp = Math.min(CAPSTONE_PLAYER_MAX_HP, rightHp + rHealed);
     leftEn = Math.max(0, Math.min(CAPSTONE_PLAYER_MAX_ENERGY, leftEn + (lAct?.energyDelta ?? 0)));
@@ -1639,23 +1632,19 @@ export function simulateCapstonePvp(
 
     const lShielded = Boolean(lAct?.shielded);
     const rShielded = Boolean(rAct?.shielded);
-    const lBaseDmg = lAct?.playerDmg ?? 0;
-    const rBaseDmg = rAct?.playerDmg ?? 0;
-    const lRawDmg = lBaseDmg > 0 ? lBaseDmg + sdAtkBonus : 0;
-    const rRawDmg = rBaseDmg > 0 ? rBaseDmg + sdAtkBonus : 0;
+    const lRawDmg = lAct?.playerDmg ?? 0;
+    const rRawDmg = rAct?.playerDmg ?? 0;
 
     const leftDmgDealt = rShielded ? Math.round(lRawDmg * 0.25) : lRawDmg;
     const rightDmgDealt = lShielded ? Math.round(rRawDmg * 0.25) : rRawDmg;
 
-    rightHp = Math.max(0, rightHp - leftDmgDealt - burnDmg);
-    leftHp = Math.max(0, leftHp - rightDmgDealt - burnDmg);
+    rightHp = Math.max(0, rightHp - leftDmgDealt);
+    leftHp = Math.max(0, leftHp - rightDmgDealt);
     leftTotalDmg += leftDmgDealt;
     rightTotalDmg += rightDmgDealt;
 
     const lMove = lFault ? 'FAULT' : lAct!.move;
     const rMove = rFault ? 'FAULT' : rAct!.move;
-    const sdSuffixEn = suddenDeath ? ` [Sudden Death +${sdAtkBonus} ATK / -${burnDmg} burn]` : '';
-    const sdSuffixZh = suddenDeath ? `｜死鬥加壓 +${sdAtkBonus}傷 / 灼傷-${burnDmg}` : '';
 
     logs.push({
       turn,
@@ -1677,11 +1666,9 @@ export function simulateCapstonePvp(
       rightDmgDealt,
       rightHealed: rHealed,
       rightShielded: rShielded,
-      suddenDeath,
-      burnDmg,
       note: {
-        en: `${left.mechName}: ${lMove} (${leftDmgDealt} dmg) vs ${right.mechName}: ${rMove} (${rightDmgDealt} dmg)${sdSuffixEn}`,
-        zh: `${left.mechName}【${lMove}】(${leftDmgDealt} 傷) VS ${right.mechName}【${rMove}】(${rightDmgDealt} 傷)${sdSuffixZh}`,
+        en: `${left.mechName}: ${lMove} (${leftDmgDealt} dmg) vs ${right.mechName}: ${rMove} (${rightDmgDealt} dmg)`,
+        zh: `${left.mechName}【${lMove}】(${leftDmgDealt} 傷) VS ${right.mechName}【${rMove}】(${rightDmgDealt} 傷)`,
       },
     });
 
@@ -1691,10 +1678,16 @@ export function simulateCapstonePvp(
   }
 
   let winner: 'left' | 'right' | 'draw' = 'draw';
-  let reason: BiText = {
-    en: `Double KO on Turn ${logs.length}!`,
-    zh: `雙方於第 ${logs.length} 回合同歸於盡！`,
-  };
+  let reason: BiText =
+    leftHp <= 0 && rightHp <= 0
+      ? {
+          en: `Double KO on Turn ${logs.length}!`,
+          zh: `雙方於第 ${logs.length} 回合同歸於盡！`,
+        }
+      : {
+          en: `Draw after ${CAPSTONE_PVP_MAX_TURNS} turns (${leftHp} HP vs ${rightHp} HP)!`,
+          zh: `激戰 ${CAPSTONE_PVP_MAX_TURNS} 回合雙方平手（${leftHp} vs ${rightHp} HP）！`,
+        };
 
   if (leftHp > 0 && rightHp <= 0) {
     winner = 'left';

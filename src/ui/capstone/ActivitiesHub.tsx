@@ -435,10 +435,10 @@ export const PvpDuelView: React.FC<PvpDuelViewProps> = ({
   const [urlError, setUrlError] = useState<string | null>(null);
   const [turnIdx, setTurnIdx] = useState(0);
   const [playing, setPlaying] = useState(true);
-  const [speed, setSpeed] = useState<0.5 | 1 | 2>(1);
+  const [speed, setSpeed] = useState<0.5 | 1 | 2 | 4>(1);
   const [pulseKey, setPulseKey] = useState(0);
 
-  const turnDurationMs = speed === 0.5 ? 2100 : speed === 2 ? 680 : 1250;
+  const turnDurationMs = speed === 0.5 ? 2100 : speed === 2 ? 680 : speed === 4 ? 260 : 1250;
 
   const opponents = useMemo(
     () => (customRival ? [...rivals, customRival] : rivals),
@@ -613,7 +613,7 @@ export const PvpDuelView: React.FC<PvpDuelViewProps> = ({
             className="capstone-pb-btn capstone-speed-btn mono"
             onClick={() => {
               sound.click();
-              setSpeed((s) => (s === 1 ? 2 : s === 2 ? 0.5 : 1));
+              setSpeed((s) => (s === 1 ? 2 : s === 2 ? 4 : s === 4 ? 0.5 : 1));
             }}
           >
             {speed}x

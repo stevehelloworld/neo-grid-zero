@@ -574,34 +574,16 @@ export const CapstonePvpCanvas: React.FC<CapstonePvpCanvasProps> = ({
       ctx.fillRect(w - pad - barW * 0.15, 51, 1.5, 10);
       ctx.fillRect(w - pad - barW * 0.4, 51, 1.5, 10);
 
-      // Center VS / Turn Banner + Sudden Death badge
+      // Center VS / Turn Banner
       if (!compact) {
         ctx.textAlign = 'center';
         ctx.font = '700 11px "JetBrains Mono", monospace';
-        ctx.fillStyle = log?.suddenDeath ? '#fda4af' : '#e2e8f0';
+        ctx.fillStyle = '#e2e8f0';
         ctx.fillText(
-          log ? `1V1 VS · TURN ${log.turn}/${CAPSTONE_PVP_MAX_TURNS}` : '1V1 ARENA READY',
+          log ? `1V1 VS · TURN ${log.turn}` : `1V1 ARENA · MAX ${CAPSTONE_PVP_MAX_TURNS}T`,
           w / 2,
           21,
         );
-
-        if (log?.suddenDeath) {
-          const sdLabel =
-            lang === 'zh-Hant'
-              ? `🔥 死鬥加壓 · 灼傷 -${log.burnDmg} / 補血減半`
-              : `🔥 SUDDEN DEATH · BURN -${log.burnDmg}`;
-          ctx.font = '700 9.5px "JetBrains Mono", monospace';
-          const sw = Math.max(146, ctx.measureText(sdLabel).width + 16);
-          ctx.fillStyle = 'rgba(255, 42, 95, 0.2)';
-          ctx.strokeStyle = 'rgba(255, 42, 95, 0.58)';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.roundRect(w / 2 - sw / 2, 28, sw, 18, 999);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = '#fecdd3';
-          ctx.fillText(sdLabel, w / 2, 40);
-        }
       }
 
       // Winner Banner on final turn

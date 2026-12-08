@@ -3,6 +3,7 @@ import {
   buildShowcaseUrl,
   CAPSTONE_BOSSES,
   CAPSTONE_DEBUG_CASES,
+  CAPSTONE_PVP_MAX_TURNS,
   createCapstoneRivals,
   createDefaultCapstoneProject,
   createSampleGalleryProjects,
@@ -340,20 +341,32 @@ describe('Capstone engine, flowchart compiler & showcase codec', () => {
     expect(shieldVsStrike.logs[0].rightDmgDealt).toBe(4);
     expect(shieldVsStrike.logs[0].leftDmgDealt).toBe(10);
 
-    // Extended Sudden Death (turn >= 13) forces real KO even on defensive/healing matchups
+    // Pure 999-turn combat without Sudden Death runs to natural KO cleanly
+    expect(CAPSTONE_PVP_MAX_TURNS).toBe(999);
+
     const rookieVsIron = simulateCapstonePvp(starter, rivals[1]);
-    expect(rookieVsIron.turnsUsed).toBeGreaterThan(16);
+    expect(rookieVsIron.turnsUsed).toBe(67);
     expect(rookieVsIron.leftFinalHp).toBe(0);
+    expect(rookieVsIron.rightFinalHp).toBe(42);
     expect(rookieVsIron.winner).toBe('right');
-    expect(rookieVsIron.logs.some((l) => l.suddenDeath)).toBe(true);
+
+    const [vanguardSample, aegisSample] = createSampleGalleryProjects('zh-Hant');
+    const aegisVsVanguard = simulateCapstonePvp(aegisSample.project, vanguardSample.project);
+    expect(aegisVsVanguard.turnsUsed).toBe(32);
+    expect(aegisVsVanguard.winner).toBe('left');
+    expect(aegisVsVanguard.rightFinalHp).toBe(0);
 
     const chargeBot = {
       ...starter,
       code: `static String decideMove(int hp, int bossHp, int energy, int turn) { return "CHARGE"; }`,
     };
+    const t0 = performance.now();
     const chargeMirror = simulateCapstonePvp(chargeBot, chargeBot);
-    expect(chargeMirror.turnsUsed).toBeLessThan(30);
-    expect(chargeMirror.leftFinalHp).toBe(0);
-    expect(chargeMirror.rightFinalHp).toBe(0);
+    const elapsedMs = performance.now() - t0;
+    expect(chargeMirror.turnsUsed).toBe(999);
+    expect(chargeMirror.leftFinalHp).toBe(100);
+    expect(chargeMirror.rightFinalHp).toBe(100);
+    expect(chargeMirror.winner).toBe('draw');
+    expect(elapsedMs).toBeLessThan(500);
   });
 });

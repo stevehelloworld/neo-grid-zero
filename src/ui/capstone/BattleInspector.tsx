@@ -472,6 +472,16 @@ export const PvpBattleLogPanel: React.FC<PvpBattleLogPanelProps> = ({
     }
   }, [turnIdx, result.leftName, result.rightName]);
 
+  const winStart =
+    result.logs.length > 150
+      ? Math.max(0, Math.min(result.logs.length - 60, turnIdx - 30))
+      : 0;
+  const winEnd =
+    result.logs.length > 150
+      ? Math.min(result.logs.length, winStart + 60)
+      : result.logs.length;
+  const visibleLogs = result.logs.slice(winStart, winEnd);
+
   return (
     <div className="capstone-card capstone-log-panel">
       <div className="capstone-card-head">
@@ -480,9 +490,29 @@ export const PvpBattleLogPanel: React.FC<PvpBattleLogPanelProps> = ({
             ? `1v1 擂台完整交鋒（共 ${result.turnsUsed} 回合）`
             : `1V1 DUEL LOG (${result.turnsUsed} TURNS)`}
         </span>
-        <span className="capstone-hint-tag mono">
-          {result.leftTotalDmg} vs {result.rightTotalDmg} DMG
-        </span>
+        <div className="capstone-log-head-right">
+          {result.logs.length > 12 && (
+            <div className="capstone-log-jumps">
+              <button
+                type="button"
+                className="capstone-pb-btn mono"
+                onClick={() => onSelectTurn(0)}
+              >
+                T1
+              </button>
+              <button
+                type="button"
+                className="capstone-pb-btn mono"
+                onClick={() => onSelectTurn(result.logs.length - 1)}
+              >
+                {lang === 'zh-Hant' ? `終局 T${result.turnsUsed}` : `End T${result.turnsUsed}`}
+              </button>
+            </div>
+          )}
+          <span className="capstone-hint-tag mono">
+            {result.leftTotalDmg} vs {result.rightTotalDmg} DMG
+          </span>
+        </div>
       </div>
 
       <div className={`capstone-diagnosis ${result.winner === 'right' ? 'lost' : 'won'}`}>
@@ -490,8 +520,17 @@ export const PvpBattleLogPanel: React.FC<PvpBattleLogPanelProps> = ({
         <span>{t(result.reason, lang)}</span>
       </div>
 
+      {result.logs.length > 150 && (
+        <div className="capstone-window-note mono">
+          {lang === 'zh-Hant'
+            ? `顯示第 ${winStart + 1}～${winEnd} 回合（共 ${result.logs.length} 回合，拖曳進度條可切換視窗）`
+            : `Showing T${winStart + 1}–T${winEnd} of ${result.logs.length} turns (use scrubber to jump)`}
+        </div>
+      )}
+
       <div className="capstone-log-scroll" ref={scrollRef} role="list" aria-label="PvP turn log">
-        {result.logs.map((log, idx) => {
+        {visibleLogs.map((log, offset) => {
+          const idx = winStart + offset;
           const isActive = idx === turnIdx;
           const lCol = log.leftMove === 'FAULT' ? '#FF2A5F' : CAPSTONE_MOVE_INFO[log.leftMove].color;
           const rCol = log.rightMove === 'FAULT' ? '#FF2A5F' : CAPSTONE_MOVE_INFO[log.rightMove].color;
@@ -525,16 +564,6 @@ export const PvpBattleLogPanel: React.FC<PvpBattleLogPanelProps> = ({
                 </div>
 
                 <div className="capstone-log-tags">
-                  {log.suddenDeath && (
-                    <span className="capstone-tag enrage mono">
-                      <Flame size={11} />
-                      <span>
-                        {lang === 'zh-Hant'
-                          ? `死鬥 / 灼傷-${log.burnDmg}`
-                          : `SD / -${log.burnDmg}`}
-                      </span>
-                    </span>
-                  )}
                   {log.leftShielded && (
                     <span className="capstone-tag mono" style={{ background: 'rgba(56,189,248,0.16)', color: '#7dd3fc', border: '1px solid rgba(56,189,248,0.4)' }}>
                       {lang === 'zh-Hant' ? '藍盾' : 'L-SHD'}
