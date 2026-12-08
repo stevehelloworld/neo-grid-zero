@@ -20,14 +20,18 @@ import {
   Share2,
   Swords,
   Trash2,
+  Trophy,
   X,
   Zap,
 } from 'lucide-react';
 import { sound } from '../../engine/audio/synth';
 import { Lang, t } from '../../engine/i18n/text';
 import {
+  BossMutatorId,
   buildShowcaseUrl,
   CAPSTONE_MOVE_INFO,
+  CAPSTONE_MUTATORS,
+  CAPSTONE_PROGRESS_KEY,
   CapstoneAccent,
   CapstoneCombinator,
   CapstoneMove,
@@ -40,6 +44,7 @@ import {
   FlowRuleNode,
 } from '../../game/capstone/capstoneEngine';
 import { CodeTerminal } from '../CodeTerminal';
+import { ChallengesAndDebugView, PvpDuelView } from './ActivitiesHub';
 import { BattleLogPanel, BossStrategyCard } from './BattleInspector';
 import { CapstoneArenaCanvas } from './CapstoneArenaCanvas';
 import { FlowchartCanvas } from './FlowchartCanvas';
@@ -70,6 +75,27 @@ const ACCENT_OPTIONS: Array<{ id: CapstoneAccent; label: string; hex: string }> 
   { id: 'crimson', label: 'CRIMSON', hex: '#FF2A5F' },
 ];
 
+function loadActivityProgress(): { clearedMutators: BossMutatorId[]; solvedDebugIds: string[] } {
+  if (typeof localStorage === 'undefined') {
+    return { clearedMutators: [], solvedDebugIds: [] };
+  }
+  try {
+    const raw = localStorage.getItem(CAPSTONE_PROGRESS_KEY);
+    if (!raw) return { clearedMutators: [], solvedDebugIds: [] };
+    const parsed = JSON.parse(raw) as { clearedMutators?: unknown; solvedDebugIds?: unknown };
+    return {
+      clearedMutators: Array.isArray(parsed.clearedMutators)
+        ? (parsed.clearedMutators.filter((x) => typeof x === 'string') as BossMutatorId[])
+        : [],
+      solvedDebugIds: Array.isArray(parsed.solvedDebugIds)
+        ? (parsed.solvedDebugIds.filter((x) => typeof x === 'string') as string[])
+        : [],
+    };
+  } catch {
+    return { clearedMutators: [], solvedDebugIds: [] };
+  }
+}
+
 export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
   project,
   onChangeProject,
@@ -78,11 +104,12 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
   lang,
   onToggleLang,
 }) => {
-  const [step, setStep] = useState<'plan' | 'arena'>('plan');
+  const [step, setStep] = useState<'plan' | 'arena' | 'challenges' | 'pvp'>('plan');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(
     project.nodes[0]?.id ?? null,
   );
   const [tierIdx, setTierIdx] = useState(1); // Default show Tier 2 Pulse Titan
+  const [mutator, setMutator] = useState<BossMutatorId>('none');
   const [turnIdx, setTurnIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<0.5 | 1 | 2>(1);
@@ -91,8 +118,18 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
   const [briefOpen, setBriefOpen] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [progress, setProgress] = useState(loadActivityProgress);
 
   const turnDurationMs = speed === 0.5 ? 2100 : speed === 2 ? 680 : 1250;
+
+  useEffect(() => {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      localStorage.setItem(CAPSTONE_PROGRESS_KEY, JSON.stringify(progress));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [progress]);
 
   useEffect(() => {
     if (!shareOpen && !briefOpen) return;
@@ -107,18 +144,36 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
   }, [shareOpen, briefOpen]);
 
   const deferredCode = useDeferredValue(project.code);
+  // Official ranking report always evaluates standard rules (mutator = 'none')
   const report = useMemo(
-    () => evaluateCapstoneAllBosses(deferredCode, project.nodes),
+    () => evaluateCapstoneAllBosses(deferredCode, project.nodes, 'none'),
     [deferredCode, project.nodes],
   );
+  const activeReport = useMemo(
+    () => (mutator === 'none' ? report : evaluateCapstoneAllBosses(deferredCode, project.nodes, mutator)),
+    [report, deferredCode, project.nodes, mutator],
+  );
 
-  const activeBossRes = report.results[tierIdx] ?? report.results[0];
+  useEffect(() => {
+    if (
+      mutator !== 'none' &&
+      (activeReport.results[1]?.won || activeReport.results[2]?.won) &&
+      !progress.clearedMutators.includes(mutator)
+    ) {
+      setProgress((prev) => ({
+        ...prev,
+        clearedMutators: [...prev.clearedMutators, mutator],
+      }));
+    }
+  }, [mutator, activeReport, progress.clearedMutators]);
+
+  const activeBossRes = activeReport.results[tierIdx] ?? activeReport.results[0];
   const currentLog = activeBossRes.logs[turnIdx] ?? activeBossRes.logs[activeBossRes.logs.length - 1] ?? null;
 
   useEffect(() => {
     setTurnIdx(0);
     setPlaying(false);
-  }, [tierIdx, activeBossRes.logs.length]);
+  }, [tierIdx, mutator, activeBossRes.logs.length]);
 
   useEffect(() => {
     if (!playing) return;
@@ -275,7 +330,29 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
             }}
           >
             <Swords size={13} />
-            <span>{lang === 'zh-Hant' ? '2 寫程式實戰' : '2 Code & Arena'}</span>
+            <span>{lang === 'zh-Hant' ? '2 實戰 & 突變' : '2 Arena & Mutators'}</span>
+          </button>
+          <button
+            type="button"
+            className={`hud-step ${step === 'challenges' ? 'current' : ''}`}
+            onClick={() => {
+              sound.click();
+              setStep('challenges');
+            }}
+          >
+            <Trophy size={13} />
+            <span>{lang === 'zh-Hant' ? '3 挑戰 & 抓蟲' : '3 Trials & Debug'}</span>
+          </button>
+          <button
+            type="button"
+            className={`hud-step ${step === 'pvp' ? 'current' : ''}`}
+            onClick={() => {
+              sound.click();
+              setStep('pvp');
+            }}
+          >
+            <Zap size={13} />
+            <span>{lang === 'zh-Hant' ? '4 1v1 擂台' : '4 1v1 PvP'}</span>
           </button>
         </nav>
 
@@ -652,11 +729,33 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
             </div>
           </section>
         </main>
-      ) : (
+      ) : step === 'arena' ? (
         <main className="capstone-workspace arena">
           <section className="capstone-left-pane">
+            {/* Boss Mutator Trials */}
+            <div className="capstone-mutator-bar" role="radiogroup" aria-label="Boss Mutator">
+              {CAPSTONE_MUTATORS.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={mutator === m.id}
+                  className={`capstone-mutator-pill ${mutator === m.id ? 'active' : ''}`}
+                  onClick={() => {
+                    sound.click();
+                    setMutator(m.id);
+                    setTurnIdx(0);
+                    setPulseKey((k) => k + 1);
+                  }}
+                  title={t(m.desc, lang)}
+                >
+                  <span className="mono">{t(m.badge, lang)}</span>
+                </button>
+              ))}
+            </div>
+
             <div className="capstone-tier-tabs" role="tablist">
-              {report.results.map((res, idx) => (
+              {activeReport.results.map((res, idx) => (
                 <button
                   key={res.boss.id}
                   type="button"
@@ -683,6 +782,7 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
               pulseKey={pulseKey}
               turnDurationMs={turnDurationMs}
               playing={playing}
+              mutator={mutator}
               lang={lang}
             />
 
@@ -795,6 +895,7 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
                 setTurnIdx(idx);
                 setPulseKey((k) => k + 1);
               }}
+              mutator={mutator}
               lang={lang}
               showMoves
             />
@@ -806,9 +907,9 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
               onChange={(next) => updateProject({ code: next })}
             />
 
-            {report.syntaxError && (
+            {activeReport.syntaxError && (
               <div className="deck-feedback danger">
-                <span>Line {report.syntaxError.line}: {report.syntaxError.message}</span>
+                <span>Line {activeReport.syntaxError.line}: {activeReport.syntaxError.message}</span>
               </div>
             )}
 
@@ -846,6 +947,31 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
             </div>
           </section>
         </main>
+      ) : step === 'challenges' ? (
+        <ChallengesAndDebugView
+          project={project}
+          normalReport={report}
+          clearedMutators={progress.clearedMutators}
+          solvedDebugIds={progress.solvedDebugIds}
+          onSolveDebug={(id) =>
+            setProgress((prev) =>
+              prev.solvedDebugIds.includes(id)
+                ? prev
+                : { ...prev, solvedDebugIds: [...prev.solvedDebugIds, id] },
+            )
+          }
+          onJumpToArenaTier={(targetTier) => {
+            setTierIdx(targetTier);
+            setStep('arena');
+          }}
+          lang={lang}
+        />
+      ) : (
+        <PvpDuelView
+          project={project}
+          onBackToCode={() => setStep('arena')}
+          lang={lang}
+        />
       )}
 
       {/* Share Showcase Modal */}
@@ -957,22 +1083,22 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
                 <h3>{lang === 'zh-Hant' ? '一、三週任務進度表' : '1. Three-Week Milestones'}</h3>
                 <ul>
                   <li>
-                    <strong>{lang === 'zh-Hant' ? '第 1 週（流程規劃）' : 'Week 1 (Flowchart)'}：</strong>
+                    <strong>{lang === 'zh-Hant' ? '第 1 週（流程圖 & Boss 試煉）' : 'Week 1 (Flowchart & Boss)'}：</strong>
                     {lang === 'zh-Hant'
-                      ? '機甲命名＋畫出 4～6 個條件菱形節點，找出預設策略為何打不贏第 3 關。'
+                      ? '機甲命名＋畫出 4～6 個條件菱形節點，找出為何打不贏第 3 關。'
                       : 'Name your mecha, build 4–6 decision nodes, and inspect where the starter loses.'}
                   </li>
                   <li>
-                    <strong>{lang === 'zh-Hant' ? '第 2 週（Java 調校）' : 'Week 2 (Tuning)'}：</strong>
+                    <strong>{lang === 'zh-Hant' ? '第 2 週（突變 & 特戰 & 抓蟲）' : 'Week 2 (Mutators & Debug)'}：</strong>
                     {lang === 'zh-Hant'
-                      ? '一鍵轉 Java 並修改條件，打通 3 隻 BOSS 衝刺 RANK S（780+ 分）。'
-                      : 'Compile to Java, eliminate overheat/heal traps, and clear Tier 3 for RANK S (780+).'}
+                      ? '全破 3 關衝 RANK S（780+）後，挑戰突變詞綴、6 項特戰勳章與 4 關抓蟲診所！'
+                      : 'Hit RANK S (780+), then conquer Mutators, 6 Special Medals, and the 4-bug Debug Clinic.'}
                   </li>
                   <li>
-                    <strong>{lang === 'zh-Hant' ? '第 3 週（Demo Day）' : 'Week 3 (Demo Day)'}：</strong>
+                    <strong>{lang === 'zh-Hant' ? '第 3 週（1v1 擂台 & Demo Day）' : 'Week 3 (1v1 PvP & Demo Day)'}：</strong>
                     {lang === 'zh-Hant'
-                      ? '交出「?showcase=」線上展示網址，上台播放對戰並講解 2 分鐘！'
-                      : 'Submit your ?showcase= URL, run the live Arena demo, and present for 2 minutes.'}
+                      ? '去 1v1 擂台踢館 AI／同學機甲，交出「?showcase=」網址上台投影打班賽！'
+                      : 'Battle AI rivals or classmates in 1v1 PvP, then submit ?showcase= for Demo Day!'}
                   </li>
                 </ul>
               </div>

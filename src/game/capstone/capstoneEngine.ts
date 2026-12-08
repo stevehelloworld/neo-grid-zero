@@ -93,10 +93,64 @@ export interface CapstoneEvalReport {
 }
 
 export const CAPSTONE_STORAGE_KEY = 'neo-grid-capstone-v2';
+export const CAPSTONE_PROGRESS_KEY = 'neo-grid-capstone-progress-v1';
 
 export const CAPSTONE_PLAYER_MAX_HP = 100;
 export const CAPSTONE_PLAYER_MAX_ENERGY = 100;
 export const CAPSTONE_PLAYER_START_ENERGY = 30;
+
+export type BossMutatorId = 'none' | 'rapid' | 'siphon' | 'mirror';
+
+export interface BossMutatorSpec {
+  id: BossMutatorId;
+  name: BiText;
+  badge: BiText;
+  ruleCode: string;
+  desc: BiText;
+}
+
+export const CAPSTONE_MUTATORS: BossMutatorSpec[] = [
+  {
+    id: 'none',
+    name: { en: 'Standard Mode', zh: '標準實戰模式' },
+    badge: { en: 'STD', zh: '標準' },
+    ruleCode: 'normal rules',
+    desc: {
+      en: 'Official Demo Day rules (counts toward 1000-pt ranking).',
+      zh: '期末計分標準規則（計入 1000 分總榜與 RANK 評等）。',
+    },
+  },
+  {
+    id: 'rapid',
+    name: { en: 'Rapid Artillery', zh: '高頻重砲突變' },
+    badge: { en: '⚡ 重砲頻率+1', zh: '⚡ 高頻重砲' },
+    ruleCode: 'if (turn % 2 == 0) heavyBeam()',
+    desc: {
+      en: 'Boss fires heavy cannon every 2nd turn (turn % 2 == 0; Tier 1 fires 34 DMG).',
+      zh: 'Boss 改為每 2 回合就轟重砲（turn % 2 == 0；第 1 關追加 34 傷重砲）！',
+    },
+  },
+  {
+    id: 'siphon',
+    name: { en: 'Energy Siphon', zh: '能源汲取突變' },
+    badge: { en: '🔋 汲取能量', zh: '🔋 能源汲取' },
+    ruleCode: 'onHit: energy -= shielded ? 5 : 10',
+    desc: {
+      en: 'Every Boss hit drains -10 EN (cut to -5 EN when SHIELD succeeds).',
+      zh: 'Boss 每次命中額外吸走 -10 能量（成功開盾可減半為 -5 能量）！',
+    },
+  },
+  {
+    id: 'mirror',
+    name: { en: 'Odd-Turn Mirror Armor', zh: '奇數反傷裝甲' },
+    badge: { en: '🪞 奇數反傷', zh: '🪞 奇偶反傷' },
+    ruleCode: 'if (turn % 2 == 1) reflect 30%',
+    desc: {
+      en: 'On odd turns (turn % 2 == 1), 30% of your attack damage reflects back to you!',
+      zh: '單數回合（turn % 2 == 1）反彈你 30% 攻擊傷害，逼你抓偶數回合再開大招！',
+    },
+  },
+];
 
 export const CAPSTONE_BOSSES: BossTierSpec[] = [
   {
@@ -281,10 +335,111 @@ export function createDefaultCapstoneProject(lang: Lang = 'zh-Hant'): CapstonePr
 
 const VALID_MOVES = new Set<string>(['STRIKE', 'OVERDRIVE', 'SHIELD', 'CHARGE']);
 
+interface ResolvedAction {
+  move: CapstoneMove;
+  validMove: boolean;
+  playerDmg: number;
+  healed: number;
+  shielded: boolean;
+  energyDelta: number;
+  noteEn: string;
+  noteZh: string;
+}
+
+function resolveMoveAction(rawMove: string, energy: number, hp: number): ResolvedAction {
+  const validMove = VALID_MOVES.has(rawMove);
+  const move: CapstoneMove = validMove ? (rawMove as CapstoneMove) : 'STRIKE';
+
+  if (!validMove) {
+    return {
+      move,
+      validMove: false,
+      playerDmg: 4,
+      healed: 0,
+      shielded: false,
+      energyDelta: 0,
+      noteEn: `Unknown move "${rawMove}" -> weak fallback strike (4 DMG)`,
+      noteZh: `未知指令 "${rawMove}" 降級普攻（僅 4 傷）`,
+    };
+  }
+  if (move === 'STRIKE') {
+    return {
+      move,
+      validMove: true,
+      playerDmg: 14,
+      healed: 0,
+      shielded: false,
+      energyDelta: 15,
+      noteEn: 'STRIKE dealt 14 DMG (+15 EN)',
+      noteZh: '基礎打擊造成 14 傷害（+15 能量）',
+    };
+  }
+  if (move === 'OVERDRIVE') {
+    if (energy >= 40) {
+      return {
+        move,
+        validMove: true,
+        playerDmg: 36,
+        healed: 0,
+        shielded: false,
+        energyDelta: -40,
+        noteEn: 'OVERDRIVE unleashed 36 DMG (-40 EN)',
+        noteZh: '超載爆發轟出 36 傷害（-40 能量）',
+      };
+    }
+    return {
+      move,
+      validMove: true,
+      playerDmg: 5,
+      healed: 0,
+      shielded: false,
+      energyDelta: -energy,
+      noteEn: 'OVERDRIVE lacked 40 EN -> overheated for 5 DMG!',
+      noteZh: '能量不足 40 硬開大招，引擎過熱只剩 5 傷！',
+    };
+  }
+  if (move === 'SHIELD') {
+    if (energy >= 15) {
+      return {
+        move,
+        validMove: true,
+        playerDmg: 10,
+        healed: 0,
+        shielded: true,
+        energyDelta: -15,
+        noteEn: 'SHIELD blocked 75% incoming & countered 10 DMG',
+        noteZh: '脈衝護盾格擋 75% 傷害並反擊 10 點！',
+      };
+    }
+    return {
+      move,
+      validMove: true,
+      playerDmg: 4,
+      healed: 0,
+      shielded: false,
+      energyDelta: 0,
+      noteEn: 'SHIELD lacked 15 EN -> shield failed!',
+      noteZh: '能量不足 15，護盾展開失敗！',
+    };
+  }
+  const healed = Math.min(CAPSTONE_PLAYER_MAX_HP - hp, 26);
+  return {
+    move: 'CHARGE',
+    validMove: true,
+    playerDmg: 0,
+    healed,
+    shielded: false,
+    energyDelta: 30,
+    noteEn: `CHARGE restored +${healed} HP & +30 EN`,
+    noteZh: `緊急充能回復 +${healed} HP、+30 能量`,
+  };
+}
+
 export function simulateCapstoneBoss(
   code: string,
   boss: BossTierSpec,
   nodes: FlowRuleNode[] = [],
+  mutator: BossMutatorId = 'none',
 ): CapstoneBossResult {
   let hp = CAPSTONE_PLAYER_MAX_HP;
   let bossHp = boss.maxHp;
@@ -342,71 +497,43 @@ export function simulateCapstoneBoss(
     }
 
     const rawMove = String(run.returnValue.value).trim().toUpperCase();
-    const move: CapstoneMove = VALID_MOVES.has(rawMove) ? (rawMove as CapstoneMove) : 'STRIKE';
-    const validMove = VALID_MOVES.has(rawMove);
-
-    let playerDmg = 0;
-    let healed = 0;
-    let shielded = false;
-    let energyDelta = 0;
-    let noteEn = '';
-    let noteZh = '';
-
-    if (!validMove) {
-      playerDmg = 4;
-      noteEn = `Unknown move "${rawMove}" -> weak fallback strike (4 DMG)`;
-      noteZh = `未知指令 "${rawMove}" 降級普攻（僅 4 傷）`;
-    } else if (move === 'STRIKE') {
-      playerDmg = 14;
-      energyDelta = 15;
-      noteEn = 'STRIKE dealt 14 DMG (+15 EN)';
-      noteZh = '基礎打擊造成 14 傷害（+15 能量）';
-    } else if (move === 'OVERDRIVE') {
-      if (energy >= 40) {
-        playerDmg = 36;
-        energyDelta = -40;
-        noteEn = 'OVERDRIVE unleashed 36 DMG (-40 EN)';
-        noteZh = '超載爆發轟出 36 傷害（-40 能量）';
-      } else {
-        playerDmg = 5;
-        energyDelta = -energy;
-        noteEn = 'OVERDRIVE lacked 40 EN -> overheated for 5 DMG!';
-        noteZh = '能量不足 40 硬開大招，引擎過熱只剩 5 傷！';
-      }
-    } else if (move === 'SHIELD') {
-      if (energy >= 15) {
-        shielded = true;
-        playerDmg = 10;
-        energyDelta = -15;
-        noteEn = 'SHIELD blocked 75% incoming & countered 10 DMG';
-        noteZh = '脈衝護盾格擋 75% 傷害並反擊 10 點！';
-      } else {
-        playerDmg = 4;
-        noteEn = 'SHIELD lacked 15 EN -> shield failed!';
-        noteZh = '能量不足 15，護盾展開失敗！';
-      }
-    } else if (move === 'CHARGE') {
-      healed = Math.min(CAPSTONE_PLAYER_MAX_HP - hp, 26);
-      energyDelta = 30;
-      noteEn = `CHARGE restored +${healed} HP & +30 EN`;
-      noteZh = `緊急充能回復 +${healed} HP、+30 能量`;
-    }
+    const resolved = resolveMoveAction(rawMove, energy, hp);
+    const { move, validMove, playerDmg, healed, shielded, energyDelta } = resolved;
+    let { noteEn, noteZh } = resolved;
 
     hp = Math.min(CAPSTONE_PLAYER_MAX_HP, hp + healed);
     energy = Math.max(0, Math.min(CAPSTONE_PLAYER_MAX_ENERGY, energy + energyDelta));
     bossHp = Math.max(0, bossHp - playerDmg);
     totalDamageDealt += playerDmg;
 
-    const heavyIncoming = Boolean(boss.heavyEvery && turn % boss.heavyEvery === 0);
+    // Mirror armor reflects 30% on odd turns
+    if (mutator === 'mirror' && turn % 2 === 1 && playerDmg > 0) {
+      const reflected = Math.round(playerDmg * 0.3);
+      hp = Math.max(0, hp - reflected);
+      noteEn += ` | Mirror -${reflected} HP`;
+      noteZh += `｜奇數反傷 -${reflected} HP`;
+    }
+
+    const effectiveHeavyEvery = mutator === 'rapid' ? 2 : boss.heavyEvery;
+    const effectiveHeavyDmg = boss.heavyDmg ?? (mutator === 'rapid' ? 34 : undefined);
+    const heavyIncoming = Boolean(effectiveHeavyEvery && turn % effectiveHeavyEvery === 0);
     const enraged = Boolean(boss.enrageHp && bossHp <= boss.enrageHp);
     let bossIncoming = 0;
     let bossDmg = 0;
 
-    if (bossHp > 0) {
-      bossIncoming = (heavyIncoming && boss.heavyDmg ? boss.heavyDmg : boss.baseDmg) +
+    if (bossHp > 0 && hp > 0) {
+      bossIncoming =
+        (heavyIncoming && effectiveHeavyDmg ? effectiveHeavyDmg : boss.baseDmg) +
         (enraged && boss.enrageBonus ? boss.enrageBonus : 0);
       bossDmg = shielded ? Math.round(bossIncoming * 0.25) : bossIncoming;
       hp = Math.max(0, hp - bossDmg);
+
+      if (mutator === 'siphon' && bossDmg > 0) {
+        const drain = shielded ? 5 : 10;
+        energy = Math.max(0, energy - drain);
+        noteEn += ` | Siphon -${drain} EN`;
+        noteZh += `｜能源汲取 -${drain} EN`;
+      }
     }
 
     logs.push({
@@ -457,8 +584,9 @@ export function simulateCapstoneBoss(
 export function evaluateCapstoneAllBosses(
   code: string,
   nodes: FlowRuleNode[] = [],
+  mutator: BossMutatorId = 'none',
 ): CapstoneEvalReport {
-  const results = CAPSTONE_BOSSES.map((boss) => simulateCapstoneBoss(code, boss, nodes));
+  const results = CAPSTONE_BOSSES.map((boss) => simulateCapstoneBoss(code, boss, nodes, mutator));
   const syntaxError = results.find((r) => r.error)?.error;
   const bossesCleared = results.filter((r) => r.won).length;
   const totalScore = Math.min(
@@ -488,11 +616,14 @@ export function predictBossNextAttack(
   boss: BossTierSpec,
   nextTurn: number,
   currentBossHp: number,
+  mutator: BossMutatorId = 'none',
 ): { dmg: number; heavy: boolean; enraged: boolean } {
-  const heavy = Boolean(boss.heavyEvery && nextTurn % boss.heavyEvery === 0);
+  const effectiveHeavyEvery = mutator === 'rapid' ? 2 : boss.heavyEvery;
+  const effectiveHeavyDmg = boss.heavyDmg ?? (mutator === 'rapid' ? 34 : undefined);
+  const heavy = Boolean(effectiveHeavyEvery && nextTurn % effectiveHeavyEvery === 0);
   const enraged = Boolean(boss.enrageHp && currentBossHp <= boss.enrageHp);
   const dmg =
-    (heavy && boss.heavyDmg ? boss.heavyDmg : boss.baseDmg) +
+    (heavy && effectiveHeavyDmg ? effectiveHeavyDmg : boss.baseDmg) +
     (enraged && boss.enrageBonus ? boss.enrageBonus : 0);
   return { dmg, heavy, enraged };
 }
@@ -962,4 +1093,608 @@ export function saveTeacherGallery(entries: TeacherGalleryEntry[]): void {
   } catch {
     // Ignore quota errors
   }
+}
+
+// =============================================================================
+// Extended Classroom Activities: 6 Challenges, 4 Debug Cases, 1v1 PvP & Rivals
+// =============================================================================
+
+export interface CapstoneChallengeResult {
+  id: string;
+  title: BiText;
+  desc: BiText;
+  passed: boolean;
+  progress: BiText;
+  targetTierIdx: number;
+}
+
+export function evaluateCapstoneChallenges(
+  project: CapstoneProject,
+  normalReport: CapstoneEvalReport,
+  clearedMutators: BossMutatorId[] = [],
+): CapstoneChallengeResult[] {
+  const [t1, t2, t3] = normalReport.results;
+  const t2Charges = t2
+    ? t2.logs.filter((l) => l.move === 'CHARGE').length
+    : 0;
+  const faultOps = normalReport.results.reduce(
+    (sum, r) =>
+      sum +
+      r.logs.filter(
+        (l) =>
+          (l.move === 'OVERDRIVE' && l.playerDmg <= 5) ||
+          (l.move === 'SHIELD' && l.validMove && l.energyDelta === 0) ||
+          l.move === 'FAULT',
+      ).length,
+    0,
+  );
+  const ifCount = (project.code.match(/\bif\s*\(/g) ?? []).length;
+  const liveMutatorCleared =
+    clearedMutators.length > 0 ||
+    (['rapid', 'siphon', 'mirror'] as BossMutatorId[]).some(
+      (m) =>
+        simulateCapstoneBoss(project.code, CAPSTONE_BOSSES[1], project.nodes, m).won ||
+        simulateCapstoneBoss(project.code, CAPSTONE_BOSSES[2], project.nodes, m).won,
+    );
+
+  return [
+    {
+      id: 'speedrun',
+      title: { en: 'Lightning Blitz', zh: '⚡ 7 回合速通哨兵' },
+      desc: {
+        en: 'Clear Tier 1 DRONE-01 in 7 turns or fewer.',
+        zh: '在 7 回合（含）內擊破第 1 關訓練哨兵，展現爆發火力配比。',
+      },
+      passed: Boolean(t1?.won && t1.turnsUsed <= 7),
+      progress: t1?.won
+        ? { en: `Cleared in ${t1.turnsUsed}T (goal <=7T)`, zh: `目前 ${t1.turnsUsed} 回合過關（目標 <=7）` }
+        : { en: 'Not cleared yet', zh: '尚未擊破第 1 關' },
+      targetTierIdx: 0,
+    },
+    {
+      id: 'ironwall',
+      title: { en: 'Titanium Wall', zh: '🛡️ 70% 血線輾壓泰坦' },
+      desc: {
+        en: 'Clear Tier 2 PULSE TITAN while ending with >= 70 HP.',
+        zh: '擊破第 2 關脈衝泰坦時，機甲剩餘血量 >= 70 HP。',
+      },
+      passed: Boolean(t2?.won && t2.finalHp >= 70),
+      progress: t2?.won
+        ? { en: `Ended at ${t2.finalHp} HP (goal >=70)`, zh: `通關剩餘 ${t2.finalHp} HP（目標 >=70）` }
+        : { en: 'Not cleared yet', zh: '尚未擊破第 2 關' },
+      targetTierIdx: 1,
+    },
+    {
+      id: 'noheal',
+      title: { en: 'No-Repair Titan Kill', zh: '🚫 禁補血過第 2 關' },
+      desc: {
+        en: 'Defeat Tier 2 PULSE TITAN without calling CHARGE even once.',
+        zh: '全程不使用 CHARGE 回血，純靠護盾與輸出擊破第 2 關泰坦。',
+      },
+      passed: Boolean(t2?.won && t2Charges === 0),
+      progress: t2?.won
+        ? { en: `Used ${t2Charges} CHARGE(s)`, zh: `第 2 關使用 CHARGE ${t2Charges} 次` }
+        : { en: 'Not cleared yet', zh: '尚未擊破第 2 關' },
+      targetTierIdx: 1,
+    },
+    {
+      id: 'zero-err',
+      title: { en: 'Zero-Fault Pilot', zh: '💎 全場零過熱零失誤' },
+      desc: {
+        en: 'Clear all 3 bosses with 0 OVERDRIVE overheats and 0 failed SHIELDs.',
+        zh: '全破 3 關且全場 0 次能量不足過熱、0 次空盾失誤。',
+      },
+      passed: normalReport.bossesCleared === 3 && faultOps === 0,
+      progress: {
+        en: `${normalReport.bossesCleared}/3 bosses · ${faultOps} mistake(s)`,
+        zh: `${normalReport.bossesCleared}/3 關 · 失誤 ${faultOps} 次`,
+      },
+      targetTierIdx: 2,
+    },
+    {
+      id: 'golf',
+      title: { en: '3-Branch Minimalist', zh: '✂️ 極簡 3 判斷全破' },
+      desc: {
+        en: 'Defeat Tier 3 OVERLORD using <= 3 `if` statements in Java code.',
+        zh: '只用最多 3 個 `if` 條件判斷就打穿第 3 關虛空主宰（考驗條件合併）！',
+      },
+      passed: Boolean(t3?.won && ifCount <= 3),
+      progress: {
+        en: `${ifCount} if-branches · Overlord ${t3?.won ? 'WON' : 'LOST'}`,
+        zh: `目前 ${ifCount} 個 if · 第 3 關${t3?.won ? '已過' : '未過'}`,
+      },
+      targetTierIdx: 2,
+    },
+    {
+      id: 'mutator',
+      title: { en: 'Mutator Conqueror', zh: '☣️ 突變試煉通關者' },
+      desc: {
+        en: 'Defeat Tier 2 or Tier 3 with any Boss Mutator enabled (Rapid / Siphon / Mirror).',
+        zh: '開啟任一突變詞綴（高頻重砲／能源汲取／奇數反傷）擊破第 2 或第 3 關！',
+      },
+      passed: liveMutatorCleared,
+      progress: liveMutatorCleared
+        ? { en: 'Mutator Trial Cleared!', zh: '已通過突變試煉！' }
+        : { en: 'Enable a mutator in Arena Step 2', zh: '前往「2 實戰 & 突變」開啟詞綴挑戰' },
+      targetTierIdx: 1,
+    },
+  ];
+}
+
+export interface CapstoneDebugCase {
+  id: string;
+  num: string;
+  title: BiText;
+  symptom: BiText;
+  goal: BiText;
+  hint: BiText;
+  bossTierIdx: number;
+  requireZeroOverheat?: boolean;
+  buggyCode: string;
+}
+
+export const CAPSTONE_DEBUG_CASES: CapstoneDebugCase[] = [
+  {
+    id: 'dbg-01',
+    num: 'BUG 01',
+    title: { en: 'Shadowed Top Branch', zh: '條件順序覆蓋（Order Shadowing）' },
+    symptom: {
+      en: 'From Turn 2 onward, the mech spams STRIKE even on Turn 3 & 6 heavy beams!',
+      zh: '第 2 回合起機甲無限只出 STRIKE，完全無視第 3 回合重砲與補血判斷！',
+    },
+    goal: {
+      en: 'Fix the branch order / condition so it defeats Tier 2 PULSE TITAN.',
+      zh: '修復被寬鬆條件「搶先攔截」的 bug，成功擊破第 2 關脈衝泰坦！',
+    },
+    hint: {
+      en: 'Check line 2: `if (hp <= 90)` is always true after Turn 1, blocking SHIELD and OVERDRIVE below!',
+      zh: '看第 2 行的 `if (hp <= 90)`：第 1 回合挨打後血量就永遠 <= 90，把底下的 SHIELD 與 OVERDRIVE 全數遮蓋了。移除或移到最底！',
+    },
+    bossTierIdx: 1,
+    buggyCode: `static String decideMove(int hp, int bossHp, int energy, int turn) {
+  if (hp <= 90) {
+    return "STRIKE";
+  }
+  if (turn % 3 == 0 && energy >= 15) {
+    return "SHIELD";
+  }
+  if (energy >= 50) {
+    return "OVERDRIVE";
+  }
+  if (hp <= 45) {
+    return "CHARGE";
+  }
+  return "STRIKE";
+}`,
+  },
+  {
+    id: 'dbg-02',
+    num: 'BUG 02',
+    title: { en: 'Engine Overheat Trap', zh: '爆發門檻錯設（無限過熱）' },
+    symptom: {
+      en: 'OVERDRIVE misfires for only 5 DMG and wipes all energy on Turn 1!',
+      zh: '第 1 回合剛開場就引擎過熱、只打 5 點還清空能量，打不贏最簡單的哨兵！',
+    },
+    goal: {
+      en: 'Fix the OVERDRIVE threshold to defeat Tier 1 DRONE-01 with 0 overheats.',
+      zh: '修正 OVERDRIVE 的能量門檻，以 0 次過熱擊破第 1 關訓練哨兵！',
+    },
+    hint: {
+      en: 'OVERDRIVE requires `energy >= 40`, not `25`.',
+      zh: '手冊規定 OVERDRIVE 需要 `energy >= 40` 才不會過熱，把 `25` 改成 `40`（含以上）即可。',
+    },
+    bossTierIdx: 0,
+    requireZeroOverheat: true,
+    buggyCode: `static String decideMove(int hp, int bossHp, int energy, int turn) {
+  if (energy >= 25) {
+    return "OVERDRIVE";
+  }
+  return "STRIKE";
+}`,
+  },
+  {
+    id: 'dbg-03',
+    num: 'BUG 03',
+    title: { en: 'Boolean Operator Swap (|| vs &&)', zh: '布林運算子誤用（|| 與 &&）' },
+    symptom: {
+      en: 'The mech keeps raising SHIELD on regular turns, running out of turns against Titan!',
+      zh: '機甲每回合都在舉盾刮痧，導致回合耗盡打不贏第 2 關泰坦！',
+    },
+    goal: {
+      en: 'Fix the boolean operator so SHIELD only triggers on Turn-3 heavy beams when affordable.',
+      zh: '修正布林邏輯運算子，讓機甲只在「第 3 的倍數回合且能量足夠」時開盾，擊破泰坦！',
+    },
+    hint: {
+      en: 'Look at `||` in line 2: whenever `energy >= 15` (almost every turn!), it returns SHIELD.',
+      zh: '第 2 行用了「或 `||`」，只要有 15 能量不管第幾回合都會舉盾！改成「且 `&&`」即可。',
+    },
+    bossTierIdx: 1,
+    buggyCode: `static String decideMove(int hp, int bossHp, int energy, int turn) {
+  if (turn % 3 == 0 || energy >= 15) {
+    return "SHIELD";
+  }
+  if (energy >= 50) {
+    return "OVERDRIVE";
+  }
+  if (hp <= 45) {
+    return "CHARGE";
+  }
+  return "STRIKE";
+}`,
+  },
+  {
+    id: 'dbg-04',
+    num: 'BUG 04',
+    title: { en: 'Too-Late Enrage Heal', zh: '狂暴期補血門檻過低' },
+    symptom: {
+      en: 'Everything goes great until OVERLORD enters <= 65 HP enrage and one-shots the mech!',
+      zh: '前期打得順風順水，但一進虛空主宰狂暴階段就被連招直接帶走！',
+    },
+    goal: {
+      en: 'Adjust the heal threshold so the mech survives enrage and beats Tier 3 OVERLORD.',
+      zh: '調校 CHARGE 補血安全線，確保扛過狂暴期並擊破第 3 關虛空主宰！',
+    },
+    hint: {
+      en: '`hp <= 25` triggers too late when enraged normal hits deal 22 DMG and heavy hits deal 58. Raise it around `55`.',
+      zh: '狂暴後普攻高達 22、重砲破盾也有 15，`hp <= 25` 根本來不及補！把 `25` 調高到 `55` 左右試試看。',
+    },
+    bossTierIdx: 2,
+    buggyCode: `static String decideMove(int hp, int bossHp, int energy, int turn) {
+  if (bossHp <= 36 && energy >= 40) {
+    return "OVERDRIVE";
+  }
+  if (turn % 3 == 0 && energy >= 15) {
+    return "SHIELD";
+  }
+  if (energy >= 55) {
+    return "OVERDRIVE";
+  }
+  if (hp <= 25) {
+    return "CHARGE";
+  }
+  return "STRIKE";
+}`,
+  },
+];
+
+export function evaluateDebugCase(
+  debugCase: CapstoneDebugCase,
+  code: string,
+): { passed: boolean; result: CapstoneBossResult; overheats: number } {
+  const boss = CAPSTONE_BOSSES[debugCase.bossTierIdx] ?? CAPSTONE_BOSSES[0];
+  const result = simulateCapstoneBoss(code, boss);
+  const overheats = result.logs.filter(
+    (l) => l.move === 'OVERDRIVE' && l.playerDmg <= 5,
+  ).length;
+  const passed =
+    result.won && (!debugCase.requireZeroOverheat || overheats === 0);
+  return { passed, result, overheats };
+}
+
+// =============================================================================
+// 1v1 Mecha PvP Simulator & Built-In AI Rivals
+// =============================================================================
+
+export const CAPSTONE_PVP_MAX_TURNS = 16;
+
+export interface CapstonePvpTurnLog {
+  turn: number;
+  leftStartHp: number;
+  leftEndHp: number;
+  leftStartEn: number;
+  leftEndEn: number;
+  leftMove: CapstoneMove | 'FAULT';
+  leftValid: boolean;
+  leftDmgDealt: number;
+  leftHealed: number;
+  leftShielded: boolean;
+  rightStartHp: number;
+  rightEndHp: number;
+  rightStartEn: number;
+  rightEndEn: number;
+  rightMove: CapstoneMove | 'FAULT';
+  rightValid: boolean;
+  rightDmgDealt: number;
+  rightHealed: number;
+  rightShielded: boolean;
+  note: BiText;
+}
+
+export interface CapstonePvpResult {
+  leftName: string;
+  rightName: string;
+  winner: 'left' | 'right' | 'draw';
+  reason: BiText;
+  turnsUsed: number;
+  leftFinalHp: number;
+  rightFinalHp: number;
+  leftTotalDmg: number;
+  rightTotalDmg: number;
+  logs: CapstonePvpTurnLog[];
+  leftError?: { line: number; message: string };
+  rightError?: { line: number; message: string };
+}
+
+export function simulateCapstonePvp(
+  left: CapstoneProject,
+  right: CapstoneProject,
+): CapstonePvpResult {
+  let leftHp = CAPSTONE_PLAYER_MAX_HP;
+  let rightHp = CAPSTONE_PLAYER_MAX_HP;
+  let leftEn = CAPSTONE_PLAYER_START_ENERGY;
+  let rightEn = CAPSTONE_PLAYER_START_ENERGY;
+  let leftTotalDmg = 0;
+  let rightTotalDmg = 0;
+  let leftError: { line: number; message: string } | undefined;
+  let rightError: { line: number; message: string } | undefined;
+  const logs: CapstonePvpTurnLog[] = [];
+
+  for (let turn = 1; turn <= CAPSTONE_PVP_MAX_TURNS; turn++) {
+    const lStartHp = leftHp;
+    const rStartHp = rightHp;
+    const lStartEn = leftEn;
+    const rStartEn = rightEn;
+
+    const lRun = runMethodCall(left.code, 'decideMove', [leftHp, rightHp, leftEn, turn], {
+      maxSteps: 600,
+    });
+    const rRun = runMethodCall(right.code, 'decideMove', [rightHp, leftHp, rightEn, turn], {
+      maxSteps: 600,
+    });
+
+    const lFault = !lRun.ok || lRun.returnValue?.type !== 'String';
+    const rFault = !rRun.ok || rRun.returnValue?.type !== 'String';
+
+    if (lFault && !leftError) {
+      leftError = {
+        line: lRun.error?.line ?? 1,
+        message: lRun.error?.message ?? 'decideMove must return String',
+      };
+    }
+    if (rFault && !rightError) {
+      rightError = {
+        line: rRun.error?.line ?? 1,
+        message: rRun.error?.message ?? 'decideMove must return String',
+      };
+    }
+
+    const lAct: ResolvedAction | null = lFault
+      ? null
+      : resolveMoveAction(String(lRun.returnValue!.value).trim().toUpperCase(), leftEn, leftHp);
+    const rAct: ResolvedAction | null = rFault
+      ? null
+      : resolveMoveAction(String(rRun.returnValue!.value).trim().toUpperCase(), rightEn, rightHp);
+
+    const lHealed = lAct?.healed ?? 0;
+    const rHealed = rAct?.healed ?? 0;
+    leftHp = Math.min(CAPSTONE_PLAYER_MAX_HP, leftHp + lHealed);
+    rightHp = Math.min(CAPSTONE_PLAYER_MAX_HP, rightHp + rHealed);
+    leftEn = Math.max(0, Math.min(CAPSTONE_PLAYER_MAX_ENERGY, leftEn + (lAct?.energyDelta ?? 0)));
+    rightEn = Math.max(0, Math.min(CAPSTONE_PLAYER_MAX_ENERGY, rightEn + (rAct?.energyDelta ?? 0)));
+
+    const lShielded = Boolean(lAct?.shielded);
+    const rShielded = Boolean(rAct?.shielded);
+    const lRawDmg = lAct?.playerDmg ?? 0;
+    const rRawDmg = rAct?.playerDmg ?? 0;
+
+    const leftDmgDealt = rShielded ? Math.round(lRawDmg * 0.25) : lRawDmg;
+    const rightDmgDealt = lShielded ? Math.round(rRawDmg * 0.25) : rRawDmg;
+
+    rightHp = Math.max(0, rightHp - leftDmgDealt);
+    leftHp = Math.max(0, leftHp - rightDmgDealt);
+    leftTotalDmg += leftDmgDealt;
+    rightTotalDmg += rightDmgDealt;
+
+    const lMove = lFault ? 'FAULT' : lAct!.move;
+    const rMove = rFault ? 'FAULT' : rAct!.move;
+
+    logs.push({
+      turn,
+      leftStartHp: lStartHp,
+      leftEndHp: leftHp,
+      leftStartEn: lStartEn,
+      leftEndEn: leftEn,
+      leftMove: lMove,
+      leftValid: !lFault && Boolean(lAct?.validMove),
+      leftDmgDealt,
+      leftHealed: lHealed,
+      leftShielded: lShielded,
+      rightStartHp: rStartHp,
+      rightEndHp: rightHp,
+      rightStartEn: rStartEn,
+      rightEndEn: rightEn,
+      rightMove: rMove,
+      rightValid: !rFault && Boolean(rAct?.validMove),
+      rightDmgDealt,
+      rightHealed: rHealed,
+      rightShielded: rShielded,
+      note: {
+        en: `${left.mechName}: ${lMove} (${leftDmgDealt} dmg) vs ${right.mechName}: ${rMove} (${rightDmgDealt} dmg)`,
+        zh: `${left.mechName}【${lMove}】(${leftDmgDealt} 傷) VS ${right.mechName}【${rMove}】(${rightDmgDealt} 傷)`,
+      },
+    });
+
+    if (leftHp <= 0 || rightHp <= 0) {
+      break;
+    }
+  }
+
+  let winner: 'left' | 'right' | 'draw' = 'draw';
+  let reason: BiText = { en: 'Draw — matched equally!', zh: '雙方戰成平手！' };
+
+  if (leftHp > 0 && rightHp <= 0) {
+    winner = 'left';
+    reason = {
+      en: `${left.mechName} knocked out ${right.mechName} on Turn ${logs.length} (${leftHp} HP left)!`,
+      zh: `${left.mechName} 於第 ${logs.length} 回合擊倒 ${right.mechName}（剩餘 ${leftHp} HP）！`,
+    };
+  } else if (rightHp > 0 && leftHp <= 0) {
+    winner = 'right';
+    reason = {
+      en: `${right.mechName} knocked out ${left.mechName} on Turn ${logs.length} (${rightHp} HP left)!`,
+      zh: `${right.mechName} 於第 ${logs.length} 回合擊倒 ${left.mechName}（剩餘 ${rightHp} HP）！`,
+    };
+  } else if (leftHp !== rightHp) {
+    winner = leftHp > rightHp ? 'left' : 'right';
+    const winName = winner === 'left' ? left.mechName : right.mechName;
+    reason = {
+      en: `${winName} won on higher HP at Turn ${logs.length} (${leftHp} vs ${rightHp}).`,
+      zh: `第 ${logs.length} 回合判定：${winName} 以更高血量（${leftHp} vs ${rightHp}）獲勝！`,
+    };
+  } else if (leftTotalDmg !== rightTotalDmg) {
+    winner = leftTotalDmg > rightTotalDmg ? 'left' : 'right';
+    const winName = winner === 'left' ? left.mechName : right.mechName;
+    reason = {
+      en: `${winName} won by total damage tiebreaker (${leftTotalDmg} vs ${rightTotalDmg}).`,
+      zh: `同血量比總輸出：${winName}（${leftTotalDmg} vs ${rightTotalDmg}）獲勝！`,
+    };
+  }
+
+  return {
+    leftName: left.mechName,
+    rightName: right.mechName,
+    winner,
+    reason,
+    turnsUsed: logs.length,
+    leftFinalHp: leftHp,
+    rightFinalHp: rightHp,
+    leftTotalDmg,
+    rightTotalDmg,
+    logs,
+    leftError,
+    rightError,
+  };
+}
+
+export function createCapstoneRivals(lang: Lang = 'zh-Hant'): CapstoneProject[] {
+  const buildRival = (
+    mechName: string,
+    author: string,
+    pitch: string,
+    accent: CapstoneAccent,
+    nodes: FlowRuleNode[],
+  ): CapstoneProject => ({
+    version: 1,
+    mechName,
+    author,
+    pitch,
+    accent,
+    nodes,
+    defaultAction: 'STRIKE',
+    code: compileFlowchartToJava(nodes, 'STRIKE'),
+    updatedAt: 0,
+  });
+
+  return [
+    buildRival(
+      'BERSERKER-X',
+      lang === 'zh-Hant' ? 'Lv.1 AI 對手（狂戰士）' : 'Lv.1 AI Rival (Berserker)',
+      lang === 'zh-Hant'
+        ? '從不舉盾的純猛攻機甲：存滿 40 能量就轟超載，殘血 <= 25 才回補！'
+        : 'All-out offense with zero shields: fires OVERDRIVE at >=40 EN and heals only at <=25 HP.',
+      'crimson',
+      [
+        {
+          id: 'bx1',
+          label: lang === 'zh-Hant' ? '極限殘血才回充' : 'Heal at critical HP',
+          primary: { variable: 'hp', op: '<=', value: 25 },
+          combinator: 'none',
+          action: 'CHARGE',
+        },
+        {
+          id: 'bx2',
+          label: lang === 'zh-Hant' ? '滿 40 能量直接開大' : 'OVERDRIVE at 40 EN',
+          primary: { variable: 'energy', op: '>=', value: 40 },
+          combinator: 'none',
+          action: 'OVERDRIVE',
+        },
+      ],
+    ),
+    {
+      ...buildRival(
+        'IRON-AEGIS',
+        lang === 'zh-Hant' ? 'Lv.2 AI 對手（雙數防盾）' : 'Lv.2 AI Rival (Iron Wall)',
+        lang === 'zh-Hant'
+          ? '偶數回合穩定舉盾、半血必補、抓 50 能量反擊爆發！'
+          : 'Shields every even turn, heals at <=50 HP, and Overdrives at >=50 EN.',
+        'amber',
+        [
+          {
+            id: 'ia1',
+            label: lang === 'zh-Hant' ? '半血優先保命' : 'Heal when <=50 HP',
+            primary: { variable: 'hp', op: '<=', value: 50 },
+            combinator: 'none',
+            action: 'CHARGE',
+          },
+          {
+            id: 'ia2',
+            label: lang === 'zh-Hant' ? '雙數回合開盾反制' : 'Shield on even turns',
+            primary: { variable: 'turn', op: '==', value: 2 },
+            combinator: '||',
+            secondary: { variable: 'turn', op: '==', value: 4 },
+            action: 'SHIELD',
+          },
+          {
+            id: 'ia3',
+            label: lang === 'zh-Hant' ? '高能超載轟擊' : 'OVERDRIVE at 50 EN',
+            primary: { variable: 'energy', op: '>=', value: 50 },
+            combinator: 'none',
+            action: 'OVERDRIVE',
+          },
+        ],
+      ),
+      code: `static String decideMove(int hp, int bossHp, int energy, int turn) {
+  if (hp <= 50) {
+    return "CHARGE";
+  }
+  if (turn % 2 == 0 && energy >= 15) {
+    return "SHIELD";
+  }
+  if (energy >= 50) {
+    return "OVERDRIVE";
+  }
+  return "STRIKE";
+}`,
+    },
+    buildRival(
+      'NOVA-PRIME',
+      lang === 'zh-Hant' ? 'Lv.3 魔王 AI（AEGIS-NOVA 同款）' : 'Lv.3 AI Champion (Nova Prime)',
+      lang === 'zh-Hant'
+        ? '四規則冠軍配置：殘血斬殺 + 每 3 回合開盾 + 雙段控能！'
+        : 'Four-rule S-Rank setup: lethal burst, turn % 3 shield, and 55-HP heal threshold.',
+      'lime',
+      [
+        {
+          id: 'np1',
+          label: lang === 'zh-Hant' ? '對手殘血超載斬殺' : 'Finisher at <=36 HP',
+          primary: { variable: 'bossHp', op: '<=', value: 36 },
+          combinator: '&&',
+          secondary: { variable: 'energy', op: '>=', value: 40 },
+          action: 'OVERDRIVE',
+        },
+        {
+          id: 'np2',
+          label: lang === 'zh-Hant' ? '第 3 的倍數回合舉盾' : 'Shield every 3rd turn',
+          primary: { variable: 'turnMod3', op: '==', value: 0 },
+          combinator: '&&',
+          secondary: { variable: 'energy', op: '>=', value: 15 },
+          action: 'SHIELD',
+        },
+        {
+          id: 'np3',
+          label: lang === 'zh-Hant' ? '能量充足主動壓迫' : 'Burst at 55 EN',
+          primary: { variable: 'energy', op: '>=', value: 55 },
+          combinator: 'none',
+          action: 'OVERDRIVE',
+        },
+        {
+          id: 'np4',
+          label: lang === 'zh-Hant' ? '半血線穩定續航' : 'Heal at <=55 HP',
+          primary: { variable: 'hp', op: '<=', value: 55 },
+          combinator: 'none',
+          action: 'CHARGE',
+        },
+      ],
+    ),
+  ];
 }

@@ -2,17 +2,22 @@ import { describe, expect, it } from 'vitest';
 import {
   buildShowcaseUrl,
   CAPSTONE_BOSSES,
+  CAPSTONE_DEBUG_CASES,
+  createCapstoneRivals,
   createDefaultCapstoneProject,
   createSampleGalleryProjects,
   decodeShowcasePayload,
   diagnoseBattleResult,
   encodeShowcasePayload,
   evaluateCapstoneAllBosses,
+  evaluateCapstoneChallenges,
+  evaluateDebugCase,
   exportGalleryCsv,
   matchFlowchartNode,
   parseShowcaseBatchInput,
   predictBossNextAttack,
   simulateCapstoneBoss,
+  simulateCapstonePvp,
 } from './capstoneEngine';
 
 describe('Capstone engine, flowchart compiler & showcase codec', () => {
@@ -192,5 +197,111 @@ describe('Capstone engine, flowchart compiler & showcase codec', () => {
       CAPSTONE_BOSSES[0],
     );
     expect(diagnoseBattleResult(stallT1, 'zh-Hant')).toContain('回合上限');
+  });
+
+  it('supports mutators (rapid/siphon/mirror), 6 special challenges, 4 debug cases, and 1v1 PvP duels', () => {
+    // 1. Mutators
+    expect(predictBossNextAttack(CAPSTONE_BOSSES[0], 2, 105, 'rapid')).toEqual({
+      dmg: 34,
+      heavy: true,
+      enraged: false,
+    });
+    expect(predictBossNextAttack(CAPSTONE_BOSSES[1], 2, 135, 'rapid')).toEqual({
+      dmg: 50,
+      heavy: true,
+      enraged: false,
+    });
+
+    const strikeCode = `static String decideMove(int hp, int bossHp, int energy, int turn) { return "STRIKE"; }`;
+    const siphonLog = simulateCapstoneBoss(strikeCode, CAPSTONE_BOSSES[0], [], 'siphon').logs[0];
+    // Start 30 + 15 (STRIKE) - 10 (siphon) = 35 EN
+    expect(siphonLog.endEnergy).toBe(35);
+
+    const mirrorLog = simulateCapstoneBoss(strikeCode, CAPSTONE_BOSSES[0], [], 'mirror').logs[0];
+    // Turn 1 odd: 30% of 14 = 4 reflected + 18 boss = 22 total dmg -> 100 - 22 = 78 HP
+    expect(mirrorLog.endHp).toBe(78);
+
+    // 2. 6 Special Constraint Challenges
+    const starter = createDefaultCapstoneProject('zh-Hant');
+    const starterChallenges = evaluateCapstoneChallenges(
+      starter,
+      evaluateCapstoneAllBosses(starter.code, starter.nodes),
+      [],
+    );
+    expect(starterChallenges).toHaveLength(6);
+    expect(starterChallenges.every((c) => !c.passed)).toBe(true);
+
+    const champ = createSampleGalleryProjects('zh-Hant')[1].project;
+    const champChallenges = evaluateCapstoneChallenges(
+      champ,
+      evaluateCapstoneAllBosses(champ.code, champ.nodes),
+      [],
+    );
+    expect(champChallenges.find((c) => c.id === 'zero-err')?.passed).toBe(true);
+
+    const golfChamp = {
+      ...champ,
+      code: `static String decideMove(int hp, int bossHp, int energy, int turn) {
+        if (turn % 3 == 0 && energy >= 15) return "SHIELD";
+        if ((bossHp <= 36 && energy >= 40) || energy >= 55) return "OVERDRIVE";
+        if (hp <= 55) return "CHARGE";
+        return "STRIKE";
+      }`,
+    };
+    const golfChallenges = evaluateCapstoneChallenges(
+      golfChamp,
+      evaluateCapstoneAllBosses(golfChamp.code, []),
+      ['rapid'],
+    );
+    expect(golfChallenges.find((c) => c.id === 'golf')?.passed).toBe(true);
+    expect(golfChallenges.find((c) => c.id === 'mutator')?.passed).toBe(true);
+
+    // 3. All 4 Debug Clinic Cases: buggy fails, intended fix passes
+    expect(CAPSTONE_DEBUG_CASES).toHaveLength(4);
+    for (const dbg of CAPSTONE_DEBUG_CASES) {
+      expect(evaluateDebugCase(dbg, dbg.buggyCode).passed).toBe(false);
+    }
+    expect(
+      evaluateDebugCase(
+        CAPSTONE_DEBUG_CASES[0],
+        CAPSTONE_DEBUG_CASES[0].buggyCode.replace('if (hp <= 90) {\n    return "STRIKE";\n  }\n', ''),
+      ).passed,
+    ).toBe(true);
+    expect(
+      evaluateDebugCase(
+        CAPSTONE_DEBUG_CASES[1],
+        CAPSTONE_DEBUG_CASES[1].buggyCode.replace('energy >= 25', 'energy >= 40'),
+      ).passed,
+    ).toBe(true);
+    expect(
+      evaluateDebugCase(
+        CAPSTONE_DEBUG_CASES[2],
+        CAPSTONE_DEBUG_CASES[2].buggyCode.replace('turn % 3 == 0 || energy >= 15', 'turn % 3 == 0 && energy >= 15'),
+      ).passed,
+    ).toBe(true);
+    expect(
+      evaluateDebugCase(
+        CAPSTONE_DEBUG_CASES[3],
+        CAPSTONE_DEBUG_CASES[3].buggyCode.replace('hp <= 25', 'hp <= 55'),
+      ).passed,
+    ).toBe(true);
+
+    // 4. 1v1 PvP & 3 AI Rivals
+    const rivals = createCapstoneRivals('zh-Hant');
+    expect(rivals).toHaveLength(3);
+    expect(rivals.map((r) => r.mechName)).toEqual(['BERSERKER-X', 'IRON-AEGIS', 'NOVA-PRIME']);
+
+    const pvpStarterVsNova = simulateCapstonePvp(starter, rivals[2]);
+    expect(pvpStarterVsNova.winner).toBe('right');
+    expect(pvpStarterVsNova.logs.length).toBeGreaterThan(0);
+
+    // Simultaneous shield cuts 14 -> 4 DMG on Turn 1
+    const shieldVsStrike = simulateCapstonePvp(
+      { ...starter, code: `static String decideMove(int hp, int bossHp, int energy, int turn) { return "SHIELD"; }` },
+      { ...starter, code: `static String decideMove(int hp, int bossHp, int energy, int turn) { return "STRIKE"; }` },
+    );
+    expect(shieldVsStrike.logs[0].leftShielded).toBe(true);
+    expect(shieldVsStrike.logs[0].rightDmgDealt).toBe(4);
+    expect(shieldVsStrike.logs[0].leftDmgDealt).toBe(10);
   });
 });

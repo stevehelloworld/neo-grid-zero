@@ -5213,6 +5213,222 @@ p {
   }
 }
 
+/* Extended Classroom Activities: Mutators, Medals, Debug Clinic, 1v1 PvP */
+.capstone-mutator-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.capstone-mutator-pill {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 179, 204, 0.28);
+  background: #081222;
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 700;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.capstone-mutator-pill:hover {
+  border-color: rgba(255, 149, 0, 0.55);
+}
+
+.capstone-mutator-pill.active {
+  border-color: #ff9500;
+  background: rgba(255, 149, 0, 0.16);
+  color: #fde68a;
+}
+
+.capstone-activities-shell {
+  width: min(1440px, 100%);
+  margin: 0 auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.capstone-activities-tabs,
+.sg-mode-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.capstone-act-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 179, 204, 0.25);
+  background: #091322;
+  color: #cbd8ea;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.capstone-act-tab.active {
+  border-color: rgba(0, 240, 255, 0.72);
+  background: rgba(0, 240, 255, 0.13);
+  color: #cffafe;
+}
+
+.capstone-challenge-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.capstone-challenge-card {
+  background: #07101f;
+  border: 1px solid rgba(148, 179, 204, 0.22);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.capstone-challenge-card.passed {
+  border-color: rgba(184, 255, 60, 0.55);
+  background: rgba(20, 42, 16, 0.35);
+}
+
+.capstone-ch-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.capstone-ch-head strong {
+  font-size: 13.5px;
+  color: #f0f6ff;
+}
+
+.capstone-challenge-card p {
+  margin: 0;
+  font-size: 12px;
+  color: #94b3cc;
+  line-height: 1.45;
+}
+
+.capstone-ch-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 179, 204, 0.14);
+}
+
+.capstone-ch-prog {
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.capstone-debug-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.capstone-case-tabs,
+.capstone-rival-chips {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.capstone-case-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 179, 204, 0.24);
+  background: #081222;
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.capstone-case-btn.active {
+  border-color: #00f0ff;
+  background: rgba(0, 240, 255, 0.14);
+  color: #f0f6ff;
+}
+
+.capstone-case-btn.solved {
+  border-color: rgba(184, 255, 60, 0.55);
+  color: #d9f99d;
+}
+
+.capstone-rival-author {
+  font-size: 11px;
+  font-weight: 500;
+  color: #94b3cc;
+}
+
+.capstone-debug-text {
+  margin: 0;
+  font-size: 12.5px;
+  color: #cbd8ea;
+  line-height: 1.45;
+}
+
+.capstone-debug-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sg-pvp-pickers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.sg-pvp-pickers select {
+  background: #07101f;
+  color: #f0f6ff;
+  border: 1px solid rgba(148, 179, 204, 0.28);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+}
+
+@media (max-width: 1020px) {
+  .capstone-challenge-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .capstone-debug-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .capstone-challenge-grid,
+  .sg-pvp-pickers {
+    grid-template-columns: 1fr;
+  }
+  .capstone-topbar .topbar-steps {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
+
 @media print {
   body {
     background: #ffffff;

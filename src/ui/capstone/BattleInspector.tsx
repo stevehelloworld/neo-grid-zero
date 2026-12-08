@@ -2,10 +2,13 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { Flame, ShieldAlert, Skull, Sparkles, Swords, Zap } from 'lucide-react';
 import { Lang, t } from '../../engine/i18n/text';
 import {
+  BossMutatorId,
   BossTierSpec,
   CAPSTONE_MOVE_INFO,
+  CAPSTONE_MUTATORS,
   CapstoneBossResult,
   CapstoneMove,
+  CapstonePvpResult,
   CapstoneTurnLog,
   diagnoseBattleResult,
   FlowRuleNode,
@@ -19,6 +22,7 @@ export interface BossStrategyCardProps {
   activeResult: CapstoneBossResult;
   currentTurn: number;
   onSelectTurn?: (turnIdx: number) => void;
+  mutator?: BossMutatorId;
   lang: Lang;
   compact?: boolean;
   showMoves?: boolean;
@@ -29,10 +33,15 @@ export const BossStrategyCard: React.FC<BossStrategyCardProps> = ({
   activeResult,
   currentTurn,
   onSelectTurn,
+  mutator = 'none',
   lang,
   compact = false,
   showMoves = false,
 }) => {
+  const mutSpec = mutator !== 'none' ? CAPSTONE_MUTATORS.find((m) => m.id === mutator) : undefined;
+  const effHeavyEvery = mutator === 'rapid' ? 2 : boss.heavyEvery;
+  const effHeavyDmg = boss.heavyDmg ?? (mutator === 'rapid' ? 34 : undefined);
+
   const forecast = useMemo(() => {
     const chips: Array<{
       turn: number;
@@ -56,11 +65,14 @@ export const BossStrategyCard: React.FC<BossStrategyCardProps> = ({
 
       const pred = log
         ? {
-            dmg: log.bossIncoming > 0 ? log.bossIncoming : predictBossNextAttack(boss, turn, bossHpRef).dmg,
+            dmg:
+              log.bossIncoming > 0
+                ? log.bossIncoming
+                : predictBossNextAttack(boss, turn, bossHpRef, mutator).dmg,
             heavy: log.heavyIncoming,
             enraged: log.enraged,
           }
-        : predictBossNextAttack(boss, turn, bossHpRef);
+        : predictBossNextAttack(boss, turn, bossHpRef, mutator);
 
       let endedHere: 'win' | 'loss' | null = null;
       if (log) {
@@ -79,9 +91,9 @@ export const BossStrategyCard: React.FC<BossStrategyCardProps> = ({
       });
     }
     return chips;
-  }, [boss, activeResult]);
+  }, [boss, activeResult, mutator]);
 
-  const shieldedHeavyDmg = boss.heavyDmg ? Math.round(boss.heavyDmg * 0.25) : null;
+  const shieldedHeavyDmg = effHeavyDmg ? Math.round(effHeavyDmg * 0.25) : null;
 
   return (
     <div className={`capstone-card capstone-strategy-card ${compact ? 'compact' : ''}`}>
@@ -111,13 +123,21 @@ export const BossStrategyCard: React.FC<BossStrategyCardProps> = ({
         </div>
 
         <ul className="capstone-ai-list">
-          {boss.heavyEvery && boss.heavyDmg ? (
+          {mutSpec && (
             <li className="is-heavy">
-              <code className="mono">if (turn % {boss.heavyEvery} == 0)</code>
+              <code className="mono">{mutSpec.ruleCode}</code>
+              <span>
+                [{t(mutSpec.badge, lang)}] {t(mutSpec.desc, lang)}
+              </span>
+            </li>
+          )}
+          {effHeavyEvery && effHeavyDmg ? (
+            <li className="is-heavy">
+              <code className="mono">if (turn % {effHeavyEvery} == 0)</code>
               <span>
                 {lang === 'zh-Hant'
-                  ? `發射 ${boss.heavyDmg} DMG 重砲（開 SHIELD 減傷 75% → 只吃 ${shieldedHeavyDmg} DMG）`
-                  : `Fires ${boss.heavyDmg} DMG heavy beam (SHIELD cuts 75% → ${shieldedHeavyDmg} DMG)`}
+                  ? `發射 ${effHeavyDmg} DMG 重砲（開 SHIELD 減傷 75% → 只吃 ${shieldedHeavyDmg} DMG）`
+                  : `Fires ${effHeavyDmg} DMG heavy beam (SHIELD cuts 75% → ${shieldedHeavyDmg} DMG)`}
               </span>
             </li>
           ) : (
@@ -136,8 +156,8 @@ export const BossStrategyCard: React.FC<BossStrategyCardProps> = ({
               <code className="mono">if (bossHp &lt;= {boss.enrageHp})</code>
               <span>
                 {lang === 'zh-Hant'
-                  ? `進入狂暴追加 +${boss.enrageBonus} DMG（普攻 ${boss.baseDmg + boss.enrageBonus} / 重砲 ${(boss.heavyDmg ?? boss.baseDmg) + boss.enrageBonus}）`
-                  : `Enrages for +${boss.enrageBonus} DMG (base ${boss.baseDmg + boss.enrageBonus} / heavy ${(boss.heavyDmg ?? boss.baseDmg) + boss.enrageBonus})`}
+                  ? `進入狂暴追加 +${boss.enrageBonus} DMG（普攻 ${boss.baseDmg + boss.enrageBonus} / 重砲 ${(effHeavyDmg ?? boss.baseDmg) + boss.enrageBonus}）`
+                  : `Enrages for +${boss.enrageBonus} DMG (base ${boss.baseDmg + boss.enrageBonus} / heavy ${(effHeavyDmg ?? boss.baseDmg) + boss.enrageBonus})`}
               </span>
             </li>
           )}
@@ -395,6 +415,119 @@ export const BattleLogPanel: React.FC<BattleLogPanelProps> = ({
                   HP {log.startHp}→<strong>{log.endHp}</strong> · EN {log.startEnergy}→
                   <strong>{log.endEnergy}</strong> · BOSS {log.startBossHp}→
                   <strong>{log.endBossHp}</strong>
+                </span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+export interface PvpBattleLogPanelProps {
+  result: CapstonePvpResult;
+  turnIdx: number;
+  onSelectTurn: (idx: number) => void;
+  lang: Lang;
+}
+
+export const PvpBattleLogPanel: React.FC<PvpBattleLogPanelProps> = ({
+  result,
+  turnIdx,
+  onSelectTurn,
+  lang,
+}) => {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const rowRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  useEffect(() => {
+    const container = scrollRef.current;
+    const row = rowRefs.current[turnIdx];
+    if (!container || !row) return;
+    const rowTop = row.offsetTop;
+    const rowBottom = rowTop + row.offsetHeight;
+    const viewTop = container.scrollTop;
+    const viewBottom = viewTop + container.clientHeight;
+    if (rowTop < viewTop + 4) {
+      container.scrollTop = Math.max(0, rowTop - 4);
+    } else if (rowBottom > viewBottom - 4) {
+      container.scrollTop = rowBottom - container.clientHeight + 4;
+    }
+  }, [turnIdx, result.leftName, result.rightName]);
+
+  return (
+    <div className="capstone-card capstone-log-panel">
+      <div className="capstone-card-head">
+        <span className="mono">
+          {lang === 'zh-Hant'
+            ? `1v1 擂台完整交鋒（共 ${result.turnsUsed} 回合）`
+            : `1V1 DUEL LOG (${result.turnsUsed} TURNS)`}
+        </span>
+        <span className="capstone-hint-tag mono">
+          {result.leftTotalDmg} vs {result.rightTotalDmg} DMG
+        </span>
+      </div>
+
+      <div className={`capstone-diagnosis ${result.winner === 'right' ? 'lost' : 'won'}`}>
+        {result.winner === 'right' ? <Skull size={14} /> : <Sparkles size={14} />}
+        <span>{t(result.reason, lang)}</span>
+      </div>
+
+      <div className="capstone-log-scroll" ref={scrollRef} role="list" aria-label="PvP turn log">
+        {result.logs.map((log, idx) => {
+          const isActive = idx === turnIdx;
+          const lCol = log.leftMove === 'FAULT' ? '#FF2A5F' : CAPSTONE_MOVE_INFO[log.leftMove].color;
+          const rCol = log.rightMove === 'FAULT' ? '#FF2A5F' : CAPSTONE_MOVE_INFO[log.rightMove].color;
+          return (
+            <button
+              key={`pvp-t${log.turn}`}
+              ref={(el) => {
+                rowRefs.current[idx] = el;
+              }}
+              type="button"
+              role="listitem"
+              className={`capstone-log-row ${isActive ? 'active' : ''}`}
+              onClick={() => onSelectTurn(idx)}
+            >
+              <div className="capstone-log-top">
+                <div className="capstone-log-left">
+                  <span className="capstone-log-turn mono">T{log.turn}</span>
+                  <span className="capstone-log-move mono" style={{ borderColor: `${lCol}66`, color: lCol }}>
+                    {log.leftMove}
+                  </span>
+                  <span className="capstone-log-eff">
+                    {log.leftDmgDealt > 0 ? `-${log.leftDmgDealt}` : log.leftHealed > 0 ? `+${log.leftHealed}HP` : '0'}
+                  </span>
+                  <span className="mono" style={{ fontSize: 10.5, color: '#64748b' }}>vs</span>
+                  <span className="capstone-log-move mono" style={{ borderColor: `${rCol}66`, color: rCol }}>
+                    {log.rightMove}
+                  </span>
+                  <span className="capstone-log-eff">
+                    {log.rightDmgDealt > 0 ? `-${log.rightDmgDealt}` : log.rightHealed > 0 ? `+${log.rightHealed}HP` : '0'}
+                  </span>
+                </div>
+
+                <div className="capstone-log-tags">
+                  {log.leftShielded && (
+                    <span className="capstone-tag mono" style={{ background: 'rgba(56,189,248,0.16)', color: '#7dd3fc', border: '1px solid rgba(56,189,248,0.4)' }}>
+                      {lang === 'zh-Hant' ? '藍盾' : 'L-SHD'}
+                    </span>
+                  )}
+                  {log.rightShielded && (
+                    <span className="capstone-tag heavy mono">
+                      {lang === 'zh-Hant' ? '紅盾' : 'R-SHD'}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="capstone-log-bot mono">
+                <span style={{ color: '#67e8f9' }}>
+                  {result.leftName}: HP {log.leftStartHp}→<strong>{log.leftEndHp}</strong> EN {log.leftEndEn}
+                </span>
+                <span style={{ color: '#fda4af' }}>
+                  {result.rightName}: HP {log.rightStartHp}→<strong>{log.rightEndHp}</strong> EN {log.rightEndEn}
                 </span>
               </div>
             </button>

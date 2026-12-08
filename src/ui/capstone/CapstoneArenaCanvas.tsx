@@ -2,7 +2,9 @@ import React, { useEffect, useRef } from 'react';
 import { sound } from '../../engine/audio/synth';
 import { Lang, t } from '../../engine/i18n/text';
 import {
+  BossMutatorId,
   BossTierSpec,
+  CAPSTONE_MUTATORS,
   CAPSTONE_PLAYER_MAX_ENERGY,
   CAPSTONE_PLAYER_MAX_HP,
   CAPSTONE_PLAYER_START_ENERGY,
@@ -21,6 +23,7 @@ export interface CapstoneArenaCanvasProps {
   pulseKey?: number;
   turnDurationMs?: number;
   playing?: boolean;
+  mutator?: BossMutatorId;
   lang: Lang;
 }
 
@@ -471,6 +474,7 @@ export const CapstoneArenaCanvas: React.FC<CapstoneArenaCanvasProps> = ({
   pulseKey = 0,
   turnDurationMs = 1250,
   playing = false,
+  mutator = 'none',
   lang,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -482,6 +486,7 @@ export const CapstoneArenaCanvas: React.FC<CapstoneArenaCanvasProps> = ({
     won,
     turnDurationMs,
     playing,
+    mutator,
     lang,
   });
   propsRef.current = {
@@ -492,6 +497,7 @@ export const CapstoneArenaCanvas: React.FC<CapstoneArenaCanvasProps> = ({
     won,
     turnDurationMs,
     playing,
+    mutator,
     lang,
   };
 
@@ -907,7 +913,7 @@ export const CapstoneArenaCanvas: React.FC<CapstoneArenaCanvasProps> = ({
       if (!defeated && (!log || (log.turn < p.boss.maxTurns && log.endBossHp > 0))) {
         const nextTurnNum = log ? log.turn + 1 : 1;
         const currBossHpForNext = log ? log.endBossHp : p.boss.maxHp;
-        const nextAtk = predictBossNextAttack(p.boss, nextTurnNum, currBossHpForNext);
+        const nextAtk = predictBossNextAttack(p.boss, nextTurnNum, currBossHpForNext, p.mutator);
         const teleText =
           lang === 'zh-Hant'
             ? nextAtk.heavy
@@ -1200,6 +1206,24 @@ export const CapstoneArenaCanvas: React.FC<CapstoneArenaCanvasProps> = ({
         }
         ctx.fillStyle = phaseColor;
         ctx.fillText(phaseLabel, w / 2, 21);
+
+        if (p.mutator !== 'none') {
+          const mutSpec = CAPSTONE_MUTATORS.find((m) => m.id === p.mutator);
+          if (mutSpec) {
+            const mutLabel = `MUTATOR: ${t(mutSpec.badge, p.lang)}`;
+            ctx.font = '700 9.5px "JetBrains Mono", monospace';
+            const mw = Math.max(106, ctx.measureText(mutLabel).width + 16);
+            ctx.fillStyle = 'rgba(255, 149, 0, 0.16)';
+            ctx.strokeStyle = 'rgba(255, 149, 0, 0.52)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect(w / 2 - mw / 2, 28, mw, 18, 999);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#fde68a';
+            ctx.fillText(mutLabel, w / 2, 40);
+          }
+        }
       }
 
       // Subtle Victory / Defeat Pill after turn animation settles

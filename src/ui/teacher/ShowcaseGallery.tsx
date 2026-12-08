@@ -8,6 +8,7 @@ import {
   Play,
   Plus,
   Sparkles,
+  Swords,
   Trash2,
   Trophy,
   X,
@@ -24,11 +25,13 @@ import {
   loadTeacherGallery,
   parseShowcaseBatchInput,
   saveTeacherGallery,
+  simulateCapstonePvp,
   TeacherGalleryEntry,
 } from '../../game/capstone/capstoneEngine';
 import { CodeTerminal } from '../CodeTerminal';
-import { BattleLogPanel, BossStrategyCard } from '../capstone/BattleInspector';
+import { BattleLogPanel, BossStrategyCard, PvpBattleLogPanel } from '../capstone/BattleInspector';
 import { CapstoneArenaCanvas } from '../capstone/CapstoneArenaCanvas';
+import { CapstonePvpCanvas } from '../capstone/CapstonePvpCanvas';
 import { FlowchartCanvas } from '../capstone/FlowchartCanvas';
 
 export interface ShowcaseGalleryProps {
@@ -47,6 +50,12 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang }) => {
   const [batchText, setBatchText] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [stageMode, setStageMode] = useState<'solo' | 'pvp'>('solo');
+  const [leftPvpId, setLeftPvpId] = useState<string | null>(null);
+  const [rightPvpId, setRightPvpId] = useState<string | null>(null);
+  const [pvpTurnIdx, setPvpTurnIdx] = useState(0);
+  const [pvpPlaying, setPvpPlaying] = useState(false);
+  const [pvpPulseKey, setPvpPulseKey] = useState(0);
   const [tierIdx, setTierIdx] = useState(2); // Highlight Overlord or highest cleared tier
   const [turnIdx, setTurnIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -82,6 +91,47 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang }) => {
     const found = rankedItems.findIndex((it) => it.entry.id === selectedId);
     return found >= 0 ? found : 0;
   }, [rankedItems, selectedId]);
+
+  const leftPvpItem = useMemo(() => {
+    if (rankedItems.length === 0) return null;
+    return rankedItems.find((it) => it.entry.id === leftPvpId) ?? rankedItems[0];
+  }, [rankedItems, leftPvpId]);
+
+  const rightPvpItem = useMemo(() => {
+    if (rankedItems.length === 0) return null;
+    return (
+      rankedItems.find((it) => it.entry.id === rightPvpId) ??
+      rankedItems[1] ??
+      rankedItems[0]
+    );
+  }, [rankedItems, rightPvpId]);
+
+  const pvpResult = useMemo(() => {
+    if (!leftPvpItem || !rightPvpItem) return null;
+    return simulateCapstonePvp(leftPvpItem.project, rightPvpItem.project);
+  }, [leftPvpItem, rightPvpItem]);
+
+  const currentPvpLog = pvpResult
+    ? pvpResult.logs[pvpTurnIdx] ?? pvpResult.logs[pvpResult.logs.length - 1] ?? null
+    : null;
+
+  useEffect(() => {
+    setPvpTurnIdx(0);
+    setPvpPlaying(false);
+  }, [leftPvpItem?.entry.id, rightPvpItem?.entry.id, stageMode]);
+
+  useEffect(() => {
+    if (!pvpPlaying || !pvpResult) return;
+    if (pvpTurnIdx >= pvpResult.logs.length - 1) {
+      setPvpPlaying(false);
+      return;
+    }
+    const tid = window.setTimeout(() => {
+      setPvpTurnIdx((i) => Math.min(pvpResult.logs.length - 1, i + 1));
+      setPvpPulseKey((k) => k + 1);
+    }, turnDurationMs);
+    return () => window.clearTimeout(tid);
+  }, [pvpPlaying, pvpTurnIdx, pvpResult, turnDurationMs]);
 
   const activeItem = activeIdx >= 0 ? rankedItems[activeIdx] : null;
   const activeRes = activeItem
@@ -320,6 +370,181 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang }) => {
           </p>
         </section>
       ) : (
+        <>
+          <div className="sg-mode-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={stageMode === 'solo'}
+              className={`capstone-act-tab ${stageMode === 'solo' ? 'active' : ''}`}
+              onClick={() => {
+                sound.click();
+                setStageMode('solo');
+              }}
+            >
+              <Trophy size={14} />
+              <span>{t({ en: 'Solo Boss Presentation', zh: '🏆 個人戰報發表' }, lang)}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={stageMode === 'pvp'}
+              className={`capstone-act-tab ${stageMode === 'pvp' ? 'active' : ''}`}
+              onClick={() => {
+                sound.click();
+                setStageMode('pvp');
+              }}
+            >
+              <Swords size={14} />
+              <span>{t({ en: 'Class 1v1 Tournament', zh: '⚔️ 全班 1v1 擂台賽' }, lang)}</span>
+            </button>
+          </div>
+
+          {stageMode === 'pvp' && leftPvpItem && rightPvpItem && pvpResult ? (
+            <section className="capstone-card sg-pvp-stage" aria-label="Classroom 1v1 Tournament">
+              <div className="capstone-card-head">
+                <span className="mono">
+                  {t(
+                    {
+                      en: 'DEMO DAY TOURNAMENT // LIVE 1V1 SHOWDOWN',
+                      zh: '班級錦標賽投影 // 任選兩位學生機甲進行 1v1 即時單挑',
+                    },
+                    lang,
+                  )}
+                </span>
+              </div>
+
+              <div className="sg-pvp-pickers">
+                <label className="capstone-input-group">
+                  <span>{t({ en: 'Blue Corner (Left)', zh: '藍方選手（左側）' }, lang)}</span>
+                  <select
+                    value={leftPvpItem.entry.id}
+                    onChange={(e) => {
+                      sound.click();
+                      setLeftPvpId(e.target.value);
+                    }}
+                  >
+                    {rankedItems.map((it) => (
+                      <option key={it.entry.id} value={it.entry.id}>
+                        #{it.rankPosition} {it.project.mechName} ({it.project.author})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="capstone-input-group">
+                  <span>{t({ en: 'Red Corner (Right)', zh: '紅方選手（右側）' }, lang)}</span>
+                  <select
+                    value={rightPvpItem.entry.id}
+                    onChange={(e) => {
+                      sound.click();
+                      setRightPvpId(e.target.value);
+                    }}
+                  >
+                    {rankedItems.map((it) => (
+                      <option key={it.entry.id} value={it.entry.id}>
+                        #{it.rankPosition} {it.project.mechName} ({it.project.author})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <CapstonePvpCanvas
+                left={leftPvpItem.project}
+                right={rightPvpItem.project}
+                turnLog={currentPvpLog}
+                winner={pvpResult.winner}
+                isFinalTurn={pvpTurnIdx >= pvpResult.logs.length - 1}
+                pulseKey={pvpPulseKey}
+                turnDurationMs={turnDurationMs}
+                playing={pvpPlaying}
+                lang={lang}
+              />
+
+              <div className="capstone-playback-bar">
+                <button
+                  type="button"
+                  className="capstone-pb-btn"
+                  disabled={pvpTurnIdx <= 0}
+                  onClick={() => {
+                    setPvpPlaying(false);
+                    setPvpTurnIdx((i) => Math.max(0, i - 1));
+                    setPvpPulseKey((k) => k + 1);
+                  }}
+                >
+                  <ChevronLeft size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="capstone-pb-btn primary"
+                  onClick={() => {
+                    if (pvpPlaying) setPvpPlaying(false);
+                    else {
+                      if (pvpTurnIdx >= pvpResult.logs.length - 1) setPvpTurnIdx(0);
+                      setPvpPlaying(true);
+                      setPvpPulseKey((k) => k + 1);
+                    }
+                  }}
+                >
+                  {pvpPlaying ? <Pause size={14} /> : <Play size={14} />}
+                  <span>
+                    {pvpPlaying
+                      ? t({ en: 'Pause', zh: '暫停' }, lang)
+                      : t({ en: 'Play 1v1 Match', zh: '開打全班 1v1 對決' }, lang)}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="capstone-pb-btn"
+                  disabled={pvpTurnIdx >= pvpResult.logs.length - 1}
+                  onClick={() => {
+                    setPvpPlaying(false);
+                    setPvpTurnIdx((i) => Math.min(pvpResult.logs.length - 1, i + 1));
+                    setPvpPulseKey((k) => k + 1);
+                  }}
+                >
+                  <ChevronRight size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="capstone-pb-btn capstone-speed-btn mono"
+                  onClick={() => {
+                    sound.click();
+                    setSpeed((s) => (s === 1 ? 2 : s === 2 ? 0.5 : 1));
+                  }}
+                >
+                  {speed}x
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(0, pvpResult.logs.length - 1)}
+                  value={pvpTurnIdx}
+                  onChange={(e) => {
+                    setPvpPlaying(false);
+                    setPvpTurnIdx(Number(e.target.value));
+                    setPvpPulseKey((k) => k + 1);
+                  }}
+                  aria-label="Teacher PvP turn scrubber"
+                />
+                <span className="mono capstone-turn-readout">
+                  T{currentPvpLog?.turn ?? 0}/{pvpResult.logs.length}
+                </span>
+              </div>
+
+              <PvpBattleLogPanel
+                result={pvpResult}
+                turnIdx={pvpTurnIdx}
+                onSelectTurn={(idx) => {
+                  sound.click();
+                  setPvpPlaying(false);
+                  setPvpTurnIdx(idx);
+                  setPvpPulseKey((k) => k + 1);
+                }}
+                lang={lang}
+              />
+            </section>
+          ) : (
         <div className="sg-workspace">
           {/* Left: Ranked Leaderboard */}
           <aside className="capstone-card sg-board" aria-label="Class Leaderboard">
@@ -589,6 +814,8 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang }) => {
             </section>
           )}
         </div>
+          )}
+        </>
       )}
     </div>
   );
