@@ -84,7 +84,7 @@ export const BossStrategyCard: React.FC<BossStrategyCardProps> = ({
         turn,
         dmg: pred.dmg,
         heavy: pred.heavy,
-        enraged: pred.enraged,
+        enraged: pred.enraged || Boolean('overclock' in pred && pred.overclock),
         played: Boolean(log),
         endedHere,
         shielded: Boolean(log && log.move === 'SHIELD' && log.validMove && log.energyDelta < 0),
@@ -101,7 +101,12 @@ export const BossStrategyCard: React.FC<BossStrategyCardProps> = ({
         <div className="capstone-strategy-title">
           <span className="mono">0{boss.tier} · {t(boss.name, lang)}</span>
           <span className="capstone-hint-tag mono">
-            {boss.maxHp} HP · {boss.maxTurns} {lang === 'zh-Hant' ? '回合上限' : 'TURNS MAX'}
+            {boss.maxHp} HP ·{' '}
+            {boss.overclockAfter
+              ? lang === 'zh-Hant'
+                ? `第 ${boss.overclockAfter + 1} 回合起暴走（上限 ${boss.maxTurns}T）`
+                : `Overclock T${boss.overclockAfter + 1}+ (max ${boss.maxTurns}T)`
+              : `${boss.maxTurns} ${lang === 'zh-Hant' ? '回合上限' : 'TURNS MAX'}`}
           </span>
         </div>
         <span className={`capstone-result-badge mono ${activeResult.won ? 'won' : 'lost'}`}>
@@ -145,8 +150,19 @@ export const BossStrategyCard: React.FC<BossStrategyCardProps> = ({
               <code className="mono">always</code>
               <span>
                 {lang === 'zh-Hant'
-                  ? `無重砲冷卻，但每回合穩定壓迫並在 ${boss.maxTurns} 回合內要求破防`
-                  : `No heavy blast — steady pressure with a strict ${boss.maxTurns}-turn DPS check`}
+                  ? `無重砲冷卻，每回合固定壓迫；若拖入第 ${(boss.overclockAfter ?? boss.maxTurns) + 1} 回合會暴走`
+                  : `No heavy blast — steady pressure until Overclock on Turn ${(boss.overclockAfter ?? boss.maxTurns) + 1}+`}
+              </span>
+            </li>
+          )}
+
+          {boss.overclockAfter && (
+            <li className="is-enrage">
+              <code className="mono">if (turn &gt; {boss.overclockAfter})</code>
+              <span>
+                {lang === 'zh-Hant'
+                  ? `超載暴走：每超時 1 回合追加 +12 DMG，戰到一方倒下為止！`
+                  : `Overclock Escalation: +12 DMG per turn past T${boss.overclockAfter} until KO!`}
               </span>
             </li>
           )}
@@ -509,6 +525,16 @@ export const PvpBattleLogPanel: React.FC<PvpBattleLogPanelProps> = ({
                 </div>
 
                 <div className="capstone-log-tags">
+                  {log.suddenDeath && (
+                    <span className="capstone-tag enrage mono">
+                      <Flame size={11} />
+                      <span>
+                        {lang === 'zh-Hant'
+                          ? `死鬥 / 灼傷-${log.burnDmg}`
+                          : `SD / -${log.burnDmg}`}
+                      </span>
+                    </span>
+                  )}
                   {log.leftShielded && (
                     <span className="capstone-tag mono" style={{ background: 'rgba(56,189,248,0.16)', color: '#7dd3fc', border: '1px solid rgba(56,189,248,0.4)' }}>
                       {lang === 'zh-Hant' ? '藍盾' : 'L-SHD'}

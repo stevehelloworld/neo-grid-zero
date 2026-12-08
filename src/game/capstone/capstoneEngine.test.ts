@@ -146,24 +146,33 @@ describe('Capstone engine, flowchart compiler & showcase codec', () => {
     expect(lines[2]).toContain(',A,');
   });
 
-  it('predicts boss attacks and diagnoses win, unshielded heavy defeat, and timeout', () => {
-    // Tier 1 steady 18 DMG
+  it('predicts boss attacks and diagnoses win, unshielded heavy defeat, and Overclock KO', () => {
+    // Tier 1 steady 18 DMG before Turn 8, Overclock +12/turn from Turn 9+
     expect(predictBossNextAttack(CAPSTONE_BOSSES[0], 3, 105)).toEqual({
       dmg: 18,
       heavy: false,
       enraged: false,
+      overclock: false,
+    });
+    expect(predictBossNextAttack(CAPSTONE_BOSSES[0], 10, 105)).toEqual({
+      dmg: 42,
+      heavy: false,
+      enraged: false,
+      overclock: true,
     });
     // Tier 2 heavy on turn 3 = 50 DMG
     expect(predictBossNextAttack(CAPSTONE_BOSSES[1], 3, 120)).toEqual({
       dmg: 50,
       heavy: true,
       enraged: false,
+      overclock: false,
     });
     // Tier 3 turn 3 enraged (<= 65 HP) = 52 + 6 = 58 DMG
     expect(predictBossNextAttack(CAPSTONE_BOSSES[2], 3, 60)).toEqual({
       dmg: 58,
       heavy: true,
       enraged: true,
+      overclock: false,
     });
 
     // Diagnosis: victory
@@ -188,7 +197,7 @@ describe('Capstone engine, flowchart compiler & showcase codec', () => {
     );
     expect(diagnoseBattleResult(pureStrikeT2, 'zh-Hant')).toContain('未用 SHIELD 格擋');
 
-    // Diagnosis: turn-limit timeout on Tier 1 with all-shield/heal stalling
+    // Diagnosis: Overclock KO on Tier 1 with all-shield/heal stalling
     const stallT1 = simulateCapstoneBoss(
       `static String decideMove(int hp, int bossHp, int energy, int turn) {
         if (energy >= 15) return "SHIELD";
@@ -196,7 +205,9 @@ describe('Capstone engine, flowchart compiler & showcase codec', () => {
       }`,
       CAPSTONE_BOSSES[0],
     );
-    expect(diagnoseBattleResult(stallT1, 'zh-Hant')).toContain('回合上限');
+    expect(stallT1.won).toBe(false);
+    expect(stallT1.finalHp).toBe(0);
+    expect(diagnoseBattleResult(stallT1, 'zh-Hant')).toContain('暴走');
   });
 
   it('supports mutators (rapid/siphon/mirror), 6 special challenges, 4 debug cases, and 1v1 PvP duels', () => {
@@ -205,11 +216,13 @@ describe('Capstone engine, flowchart compiler & showcase codec', () => {
       dmg: 34,
       heavy: true,
       enraged: false,
+      overclock: false,
     });
     expect(predictBossNextAttack(CAPSTONE_BOSSES[1], 2, 135, 'rapid')).toEqual({
       dmg: 50,
       heavy: true,
       enraged: false,
+      overclock: false,
     });
 
     const strikeCode = `static String decideMove(int hp, int bossHp, int energy, int turn) { return "STRIKE"; }`;
@@ -303,5 +316,21 @@ describe('Capstone engine, flowchart compiler & showcase codec', () => {
     expect(shieldVsStrike.logs[0].leftShielded).toBe(true);
     expect(shieldVsStrike.logs[0].rightDmgDealt).toBe(4);
     expect(shieldVsStrike.logs[0].leftDmgDealt).toBe(10);
+
+    // Extended Sudden Death (turn >= 13) forces real KO even on defensive/healing matchups
+    const rookieVsIron = simulateCapstonePvp(starter, rivals[1]);
+    expect(rookieVsIron.turnsUsed).toBeGreaterThan(16);
+    expect(rookieVsIron.leftFinalHp).toBe(0);
+    expect(rookieVsIron.winner).toBe('right');
+    expect(rookieVsIron.logs.some((l) => l.suddenDeath)).toBe(true);
+
+    const chargeBot = {
+      ...starter,
+      code: `static String decideMove(int hp, int bossHp, int energy, int turn) { return "CHARGE"; }`,
+    };
+    const chargeMirror = simulateCapstonePvp(chargeBot, chargeBot);
+    expect(chargeMirror.turnsUsed).toBeLessThan(30);
+    expect(chargeMirror.leftFinalHp).toBe(0);
+    expect(chargeMirror.rightFinalHp).toBe(0);
   });
 });

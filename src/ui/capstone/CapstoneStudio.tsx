@@ -1113,8 +1113,8 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
                   <li>
                     <strong>{lang === 'zh-Hant' ? 'BOSS 弱點' : 'Boss Patterns'}：</strong>
                     {lang === 'zh-Hant'
-                      ? '01 哨兵 105HP(打18/限9T)；02 泰坦 135HP（每 3 回合 turn % 3 == 0 轟 50）；03 虛空主宰 162HP（每 3 回合 52、bossHp <= 65 狂暴 +6）'
-                      : '01 Drone 105HP (18/T, 9T cap); 02 Titan 135HP (50 when turn % 3 == 0); 03 Overlord 162HP (52 heavy, +6 if bossHp <= 65)'}
+                      ? '01 哨兵 105HP(打18/T9起暴走)；02 泰坦 135HP（每 3 回合 turn % 3 == 0 轟 50）；03 虛空主宰 162HP（每 3 回合 52、bossHp <= 65 狂暴 +6）'
+                      : '01 Drone 105HP (18/T, Overclock T9+); 02 Titan 135HP (50 when turn % 3 == 0); 03 Overlord 162HP (52 heavy, +6 if bossHp <= 65)'}
                   </li>
                 </ul>
               </div>

@@ -45,6 +45,7 @@ export interface BossTierSpec {
   heavyDmg?: number;
   enrageHp?: number;
   enrageBonus?: number;
+  overclockAfter?: number;
   maxTurns: number;
   summary: BiText;
 }
@@ -160,10 +161,11 @@ export const CAPSTONE_BOSSES: BossTierSpec[] = [
     codeName: 'DRONE-01',
     maxHp: 105,
     baseDmg: 18,
-    maxTurns: 9,
+    overclockAfter: 8,
+    maxTurns: 20,
     summary: {
-      en: 'Hits for 18 DMG/turn with a 9-turn limit. Pure STRIKE fails — weave OVERDRIVE bursts.',
-      zh: '每回合造成 18 點傷害且限 9 回合內擊破，純普攻打不贏，必須抓能量開超載！',
+      en: 'Hits for 18 DMG/turn and Overclocks (+12/turn) after Turn 8 until KO! Weave OVERDRIVE bursts.',
+      zh: '每回合造成 18 點傷害，第 9 回合起進入高壓暴走（每回合+12 傷）直打到倒下為止！',
     },
   },
   {
@@ -175,10 +177,11 @@ export const CAPSTONE_BOSSES: BossTierSpec[] = [
     baseDmg: 14,
     heavyEvery: 3,
     heavyDmg: 50,
-    maxTurns: 14,
+    overclockAfter: 13,
+    maxTurns: 24,
     summary: {
-      en: 'Fires a 50 DMG heavy beam every 3rd turn (turn % 3 == 0). Use SHIELD to block!',
-      zh: '每逢 3 的倍數回合（turn % 3 == 0）會轟出 50 點毀滅重砲，不開盾必倒！',
+      en: 'Fires 50 DMG heavy beam on turn % 3 == 0, and Overclocks (+12/turn) after Turn 13!',
+      zh: '每逢 3 的倍數回合（turn % 3 == 0）轟 50 重砲，第 14 回合起進入超載暴走！',
     },
   },
   {
@@ -192,10 +195,11 @@ export const CAPSTONE_BOSSES: BossTierSpec[] = [
     heavyDmg: 52,
     enrageHp: 65,
     enrageBonus: 6,
-    maxTurns: 18,
+    overclockAfter: 17,
+    maxTurns: 28,
     summary: {
-      en: 'Heavy blast every 3 turns (52 DMG) + enrages (+6 DMG) when bossHp <= 65.',
-      zh: '每 3 回合轟出 52 傷害，且 bossHp <= 65 時狂暴追加 +6 傷害，考驗補血線與搶攻節奏！',
+      en: 'Heavy blast every 3 turns (52 DMG), enrages (+6) at <=65 HP, Overclocks after Turn 17!',
+      zh: '每 3 回合轟出 52 傷害、bossHp <= 65 時狂暴 +6 傷，第 18 回合起進入超載暴走！',
     },
   },
 ];
@@ -518,15 +522,25 @@ export function simulateCapstoneBoss(
     const effectiveHeavyDmg = boss.heavyDmg ?? (mutator === 'rapid' ? 34 : undefined);
     const heavyIncoming = Boolean(effectiveHeavyEvery && turn % effectiveHeavyEvery === 0);
     const enraged = Boolean(boss.enrageHp && bossHp <= boss.enrageHp);
+    const overclockBonus =
+      boss.overclockAfter && turn > boss.overclockAfter
+        ? (turn - boss.overclockAfter) * 12
+        : 0;
     let bossIncoming = 0;
     let bossDmg = 0;
 
     if (bossHp > 0 && hp > 0) {
       bossIncoming =
         (heavyIncoming && effectiveHeavyDmg ? effectiveHeavyDmg : boss.baseDmg) +
-        (enraged && boss.enrageBonus ? boss.enrageBonus : 0);
+        (enraged && boss.enrageBonus ? boss.enrageBonus : 0) +
+        overclockBonus;
       bossDmg = shielded ? Math.round(bossIncoming * 0.25) : bossIncoming;
       hp = Math.max(0, hp - bossDmg);
+
+      if (overclockBonus > 0) {
+        noteEn += ` | Overclock +${overclockBonus}`;
+        noteZh += `｜超載暴走 +${overclockBonus}`;
+      }
 
       if (mutator === 'siphon' && bossDmg > 0) {
         const drain = shielded ? 5 : 10;
@@ -564,8 +578,9 @@ export function simulateCapstoneBoss(
 
   const won = bossHp <= 0 && hp > 0;
   const turnsUsed = logs.length;
+  const speedCap = boss.overclockAfter ? boss.overclockAfter + 1 : boss.maxTurns;
   const score = won
-    ? Math.round(220 + hp * 1.2 + Math.max(0, boss.maxTurns - turnsUsed) * 5)
+    ? Math.round(220 + hp * 1.2 + Math.max(0, speedCap - turnsUsed) * 5)
     : Math.round((totalDamageDealt / boss.maxHp) * 85);
 
   return {
@@ -617,15 +632,20 @@ export function predictBossNextAttack(
   nextTurn: number,
   currentBossHp: number,
   mutator: BossMutatorId = 'none',
-): { dmg: number; heavy: boolean; enraged: boolean } {
+): { dmg: number; heavy: boolean; enraged: boolean; overclock: boolean } {
   const effectiveHeavyEvery = mutator === 'rapid' ? 2 : boss.heavyEvery;
   const effectiveHeavyDmg = boss.heavyDmg ?? (mutator === 'rapid' ? 34 : undefined);
   const heavy = Boolean(effectiveHeavyEvery && nextTurn % effectiveHeavyEvery === 0);
   const enraged = Boolean(boss.enrageHp && currentBossHp <= boss.enrageHp);
+  const overclockBonus =
+    boss.overclockAfter && nextTurn > boss.overclockAfter
+      ? (nextTurn - boss.overclockAfter) * 12
+      : 0;
   const dmg =
     (heavy && effectiveHeavyDmg ? effectiveHeavyDmg : boss.baseDmg) +
-    (enraged && boss.enrageBonus ? boss.enrageBonus : 0);
-  return { dmg, heavy, enraged };
+    (enraged && boss.enrageBonus ? boss.enrageBonus : 0) +
+    overclockBonus;
+  return { dmg, heavy, enraged, overclock: overclockBonus > 0 };
 }
 
 export function diagnoseBattleResult(result: CapstoneBossResult, lang: Lang): string {
@@ -666,6 +686,12 @@ export function diagnoseBattleResult(result: CapstoneBossResult, lang: Lang): st
       return lang === 'zh-Hant'
         ? `第 ${result.turnsUsed} 回合於狂暴階段陣亡（Boss 僅剩 ${result.finalBossHp} HP），建議提早補血或搶爆發`
         : `Defeated T${result.turnsUsed} during Boss enrage (${result.finalBossHp} Boss HP left) — raise CHARGE threshold or burst earlier.`;
+    }
+
+    if (result.boss.overclockAfter && result.turnsUsed > result.boss.overclockAfter) {
+      return lang === 'zh-Hant'
+        ? `第 ${result.turnsUsed} 回合遭超載暴走擊毀（Boss 尚餘 ${result.finalBossHp} HP），拖太久會觸發高壓暴走，建議增加 OVERDRIVE 輸出`
+        : `Defeated T${result.turnsUsed} by Boss Overclock (${result.finalBossHp} Boss HP left) — end fights earlier with OVERDRIVE.`;
     }
 
     return lang === 'zh-Hant'
@@ -1375,7 +1401,8 @@ export function evaluateDebugCase(
 // 1v1 Mecha PvP Simulator & Built-In AI Rivals
 // =============================================================================
 
-export const CAPSTONE_PVP_MAX_TURNS = 16;
+export const CAPSTONE_PVP_MAX_TURNS = 30;
+export const CAPSTONE_PVP_SUDDEN_DEATH_TURN = 13;
 
 export interface CapstonePvpTurnLog {
   turn: number;
@@ -1397,6 +1424,8 @@ export interface CapstonePvpTurnLog {
   rightDmgDealt: number;
   rightHealed: number;
   rightShielded: boolean;
+  suddenDeath: boolean;
+  burnDmg: number;
   note: BiText;
 }
 
@@ -1465,8 +1494,15 @@ export function simulateCapstonePvp(
       ? null
       : resolveMoveAction(String(rRun.returnValue!.value).trim().toUpperCase(), rightEn, rightHp);
 
-    const lHealed = lAct?.healed ?? 0;
-    const rHealed = rAct?.healed ?? 0;
+    const suddenDeath = turn >= CAPSTONE_PVP_SUDDEN_DEATH_TURN;
+    const sdStep = suddenDeath ? turn - (CAPSTONE_PVP_SUDDEN_DEATH_TURN - 1) : 0;
+    const sdAtkBonus = sdStep * 5;
+    const burnDmg = sdStep * 3;
+
+    const lRawHeal = lAct?.healed ?? 0;
+    const rRawHeal = rAct?.healed ?? 0;
+    const lHealed = suddenDeath ? Math.floor(lRawHeal / 2) : lRawHeal;
+    const rHealed = suddenDeath ? Math.floor(rRawHeal / 2) : rRawHeal;
     leftHp = Math.min(CAPSTONE_PLAYER_MAX_HP, leftHp + lHealed);
     rightHp = Math.min(CAPSTONE_PLAYER_MAX_HP, rightHp + rHealed);
     leftEn = Math.max(0, Math.min(CAPSTONE_PLAYER_MAX_ENERGY, leftEn + (lAct?.energyDelta ?? 0)));
@@ -1474,19 +1510,23 @@ export function simulateCapstonePvp(
 
     const lShielded = Boolean(lAct?.shielded);
     const rShielded = Boolean(rAct?.shielded);
-    const lRawDmg = lAct?.playerDmg ?? 0;
-    const rRawDmg = rAct?.playerDmg ?? 0;
+    const lBaseDmg = lAct?.playerDmg ?? 0;
+    const rBaseDmg = rAct?.playerDmg ?? 0;
+    const lRawDmg = lBaseDmg > 0 ? lBaseDmg + sdAtkBonus : 0;
+    const rRawDmg = rBaseDmg > 0 ? rBaseDmg + sdAtkBonus : 0;
 
     const leftDmgDealt = rShielded ? Math.round(lRawDmg * 0.25) : lRawDmg;
     const rightDmgDealt = lShielded ? Math.round(rRawDmg * 0.25) : rRawDmg;
 
-    rightHp = Math.max(0, rightHp - leftDmgDealt);
-    leftHp = Math.max(0, leftHp - rightDmgDealt);
+    rightHp = Math.max(0, rightHp - leftDmgDealt - burnDmg);
+    leftHp = Math.max(0, leftHp - rightDmgDealt - burnDmg);
     leftTotalDmg += leftDmgDealt;
     rightTotalDmg += rightDmgDealt;
 
     const lMove = lFault ? 'FAULT' : lAct!.move;
     const rMove = rFault ? 'FAULT' : rAct!.move;
+    const sdSuffixEn = suddenDeath ? ` [Sudden Death +${sdAtkBonus} ATK / -${burnDmg} burn]` : '';
+    const sdSuffixZh = suddenDeath ? `｜死鬥加壓 +${sdAtkBonus}傷 / 灼傷-${burnDmg}` : '';
 
     logs.push({
       turn,
@@ -1508,9 +1548,11 @@ export function simulateCapstonePvp(
       rightDmgDealt,
       rightHealed: rHealed,
       rightShielded: rShielded,
+      suddenDeath,
+      burnDmg,
       note: {
-        en: `${left.mechName}: ${lMove} (${leftDmgDealt} dmg) vs ${right.mechName}: ${rMove} (${rightDmgDealt} dmg)`,
-        zh: `${left.mechName}【${lMove}】(${leftDmgDealt} 傷) VS ${right.mechName}【${rMove}】(${rightDmgDealt} 傷)`,
+        en: `${left.mechName}: ${lMove} (${leftDmgDealt} dmg) vs ${right.mechName}: ${rMove} (${rightDmgDealt} dmg)${sdSuffixEn}`,
+        zh: `${left.mechName}【${lMove}】(${leftDmgDealt} 傷) VS ${right.mechName}【${rMove}】(${rightDmgDealt} 傷)${sdSuffixZh}`,
       },
     });
 
@@ -1520,7 +1562,10 @@ export function simulateCapstonePvp(
   }
 
   let winner: 'left' | 'right' | 'draw' = 'draw';
-  let reason: BiText = { en: 'Draw — matched equally!', zh: '雙方戰成平手！' };
+  let reason: BiText = {
+    en: `Double KO on Turn ${logs.length}!`,
+    zh: `雙方於第 ${logs.length} 回合同歸於盡！`,
+  };
 
   if (leftHp > 0 && rightHp <= 0) {
     winner = 'left';
