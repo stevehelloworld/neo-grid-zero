@@ -154,6 +154,10 @@ export const App: React.FC = () => {
   const [showcaseProject, setShowcaseProject] = useState<CapstoneProject | null>(
     () => initialParams.current.initialShowcase,
   );
+  const [capstoneInitialStep, setCapstoneInitialStep] = useState<
+    'plan' | 'arena' | 'challenges' | 'pvp' | undefined
+  >(undefined);
+  const [pvpChallengeRival, setPvpChallengeRival] = useState<CapstoneProject | null>(null);
   const [activeChapterId, setActiveChapterId] = useState<number | null>(null);
   const [activePhase, setActivePhase] = useState<PhaseId>('recon');
   const [muted, setMuted] = useState(() => sound.isMuted());
@@ -778,6 +782,14 @@ export const App: React.FC = () => {
               setCapstoneProject(forked);
               clearShowcaseQuery();
               setShowcaseProject(null);
+              setCapstoneInitialStep('plan');
+              setActiveView('capstone');
+            }}
+            onChallengeInPvp={(rival) => {
+              clearShowcaseQuery();
+              setShowcaseProject(null);
+              setPvpChallengeRival(rival);
+              setCapstoneInitialStep('pvp');
               setActiveView('capstone');
             }}
             onGoToMap={() => {
@@ -797,6 +809,12 @@ export const App: React.FC = () => {
             onPreviewShowcase={(proj) => {
               setShowcaseProject(proj);
               setActiveView('showcase');
+            }}
+            initialStep={capstoneInitialStep}
+            initialRival={pvpChallengeRival}
+            onConsumeInitialNav={() => {
+              setCapstoneInitialStep(undefined);
+              setPvpChallengeRival(null);
             }}
             lang={state.lang}
             onToggleLang={() =>

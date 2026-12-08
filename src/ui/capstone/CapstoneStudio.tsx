@@ -34,6 +34,8 @@ import {
   CAPSTONE_PROGRESS_KEY,
   CapstoneAccent,
   CapstoneCombinator,
+  CapstoneLoadoutSlotId,
+  CapstoneLoadoutState,
   CapstoneMove,
   CapstoneOp,
   CapstoneProject,
@@ -41,7 +43,10 @@ import {
   compileFlowchartToJava,
   createDefaultCapstoneProject,
   evaluateCapstoneAllBosses,
+  evaluateCapstoneChallenges,
   FlowRuleNode,
+  loadCapstoneLoadouts,
+  saveCapstoneLoadouts,
 } from '../../game/capstone/capstoneEngine';
 import { CodeTerminal } from '../CodeTerminal';
 import { ChallengesAndDebugView, PvpDuelView } from './ActivitiesHub';
@@ -54,6 +59,9 @@ export interface CapstoneStudioProps {
   onChangeProject: (next: CapstoneProject) => void;
   onBackToMap: () => void;
   onPreviewShowcase: (project: CapstoneProject) => void;
+  initialStep?: 'plan' | 'arena' | 'challenges' | 'pvp';
+  initialRival?: CapstoneProject | null;
+  onConsumeInitialNav?: () => void;
   lang: Lang;
   onToggleLang: () => void;
 }
@@ -75,14 +83,23 @@ const ACCENT_OPTIONS: Array<{ id: CapstoneAccent; label: string; hex: string }> 
   { id: 'crimson', label: 'CRIMSON', hex: '#FF2A5F' },
 ];
 
-function loadActivityProgress(): { clearedMutators: BossMutatorId[]; solvedDebugIds: string[] } {
+interface ActivityProgressState {
+  clearedMutators: BossMutatorId[];
+  solvedDebugIds: string[];
+  earnedMedals: string[];
+  pvpRivalsBeaten: string[];
+}
+
+function loadActivityProgress(): ActivityProgressState {
   if (typeof localStorage === 'undefined') {
-    return { clearedMutators: [], solvedDebugIds: [] };
+    return { clearedMutators: [], solvedDebugIds: [], earnedMedals: [], pvpRivalsBeaten: [] };
   }
   try {
     const raw = localStorage.getItem(CAPSTONE_PROGRESS_KEY);
-    if (!raw) return { clearedMutators: [], solvedDebugIds: [] };
-    const parsed = JSON.parse(raw) as { clearedMutators?: unknown; solvedDebugIds?: unknown };
+    if (!raw) {
+      return { clearedMutators: [], solvedDebugIds: [], earnedMedals: [], pvpRivalsBeaten: [] };
+    }
+    const parsed = JSON.parse(raw) as Partial<ActivityProgressState>;
     return {
       clearedMutators: Array.isArray(parsed.clearedMutators)
         ? (parsed.clearedMutators.filter((x) => typeof x === 'string') as BossMutatorId[])
@@ -90,9 +107,15 @@ function loadActivityProgress(): { clearedMutators: BossMutatorId[]; solvedDebug
       solvedDebugIds: Array.isArray(parsed.solvedDebugIds)
         ? (parsed.solvedDebugIds.filter((x) => typeof x === 'string') as string[])
         : [],
+      earnedMedals: Array.isArray(parsed.earnedMedals)
+        ? (parsed.earnedMedals.filter((x) => typeof x === 'string') as string[])
+        : [],
+      pvpRivalsBeaten: Array.isArray(parsed.pvpRivalsBeaten)
+        ? (parsed.pvpRivalsBeaten.filter((x) => typeof x === 'string') as string[])
+        : [],
     };
   } catch {
-    return { clearedMutators: [], solvedDebugIds: [] };
+    return { clearedMutators: [], solvedDebugIds: [], earnedMedals: [], pvpRivalsBeaten: [] };
   }
 }
 
@@ -101,10 +124,15 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
   onChangeProject,
   onBackToMap,
   onPreviewShowcase,
+  initialStep,
+  initialRival,
+  onConsumeInitialNav,
   lang,
   onToggleLang,
 }) => {
-  const [step, setStep] = useState<'plan' | 'arena' | 'challenges' | 'pvp'>('plan');
+  const [step, setStep] = useState<'plan' | 'arena' | 'challenges' | 'pvp'>(
+    () => initialStep ?? 'plan',
+  );
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(
     project.nodes[0]?.id ?? null,
   );
@@ -118,7 +146,9 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
   const [briefOpen, setBriefOpen] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [copiedUrl, setCopiedUrl] = useState(false);
-  const [progress, setProgress] = useState(loadActivityProgress);
+  const [progress, setProgress] = useState<ActivityProgressState>(loadActivityProgress);
+  const [loadouts, setLoadouts] = useState<CapstoneLoadoutState>(() => loadCapstoneLoadouts(project));
+  const [pvpRivalArg, setPvpRivalArg] = useState<CapstoneProject | null>(initialRival ?? null);
 
   const turnDurationMs = speed === 0.5 ? 2100 : speed === 2 ? 680 : 1250;
 
@@ -155,6 +185,22 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
   );
 
   useEffect(() => {
+    if (initialStep) {
+      setStep(initialStep);
+    }
+    if (initialRival) {
+      setPvpRivalArg(initialRival);
+    }
+    if (initialStep || initialRival) {
+      onConsumeInitialNav?.();
+    }
+  }, [initialStep, initialRival, onConsumeInitialNav]);
+
+  useEffect(() => {
+    saveCapstoneLoadouts(loadouts);
+  }, [loadouts]);
+
+  useEffect(() => {
     if (
       mutator !== 'none' &&
       (activeReport.results[1]?.won || activeReport.results[2]?.won) &&
@@ -166,6 +212,26 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
       }));
     }
   }, [mutator, activeReport, progress.clearedMutators]);
+
+  // Persist permanently unlocked medals so switching loadout slots never loses badges
+  useEffect(() => {
+    const evaluated = evaluateCapstoneChallenges(
+      project,
+      report,
+      progress.clearedMutators,
+      progress.earnedMedals,
+      progress.pvpRivalsBeaten.length,
+    );
+    const newlyEarned = evaluated
+      .filter((c) => c.passed && !progress.earnedMedals.includes(c.id))
+      .map((c) => c.id);
+    if (newlyEarned.length > 0) {
+      setProgress((prev) => ({
+        ...prev,
+        earnedMedals: Array.from(new Set([...prev.earnedMedals, ...newlyEarned])),
+      }));
+    }
+  }, [project, report, progress.clearedMutators, progress.earnedMedals, progress.pvpRivalsBeaten]);
 
   const activeBossRes = activeReport.results[tierIdx] ?? activeReport.results[0];
   const currentLog = activeBossRes.logs[turnIdx] ?? activeBossRes.logs[activeBossRes.logs.length - 1] ?? null;
@@ -188,7 +254,10 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
     return () => window.clearTimeout(tid);
   }, [playing, turnIdx, activeBossRes.logs.length, turnDurationMs]);
 
-  const showcaseUrl = useMemo(() => buildShowcaseUrl(project), [project]);
+  const showcaseUrl = useMemo(
+    () => buildShowcaseUrl({ ...project, medals: progress.earnedMedals }),
+    [project, progress.earnedMedals],
+  );
 
   useEffect(() => {
     if (!shareOpen) return;
@@ -210,11 +279,110 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
   }, [shareOpen, showcaseUrl]);
 
   const updateProject = (patch: Partial<CapstoneProject>) => {
-    onChangeProject({
+    const nextProj: CapstoneProject = {
       ...project,
       ...patch,
       updatedAt: Date.now(),
+    };
+    onChangeProject(nextProj);
+    setLoadouts((prev) => ({
+      ...prev,
+      slots: {
+        ...prev.slots,
+        [prev.activeSlot]: {
+          code: nextProj.code,
+          nodes: nextProj.nodes,
+          defaultAction: nextProj.defaultAction,
+          savedAt: nextProj.updatedAt,
+        },
+      },
+    }));
+  };
+
+  const handleSwitchSlot = (nextSlot: CapstoneLoadoutSlotId) => {
+    if (nextSlot === loadouts.activeSlot) return;
+    sound.click();
+    const target = loadouts.slots[nextSlot];
+    setLoadouts((prev) => ({
+      activeSlot: nextSlot,
+      slots: {
+        ...prev.slots,
+        [prev.activeSlot]: {
+          code: project.code,
+          nodes: project.nodes,
+          defaultAction: project.defaultAction,
+          savedAt: Date.now(),
+        },
+      },
+    }));
+    onChangeProject({
+      ...project,
+      code: target.code,
+      nodes: target.nodes,
+      defaultAction: target.defaultAction,
+      updatedAt: Date.now(),
     });
+    setTurnIdx(0);
+    setPulseKey((k) => k + 1);
+  };
+
+  const handleCopyMainToActiveSlot = () => {
+    if (loadouts.activeSlot === 'main') return;
+    sound.deploy();
+    const mainSlot = loadouts.slots.main;
+    setLoadouts((prev) => ({
+      ...prev,
+      slots: {
+        ...prev.slots,
+        [prev.activeSlot]: { ...mainSlot, savedAt: Date.now() },
+      },
+    }));
+    onChangeProject({
+      ...project,
+      code: mainSlot.code,
+      nodes: mainSlot.nodes,
+      defaultAction: mainSlot.defaultAction,
+      updatedAt: Date.now(),
+    });
+    setTurnIdx(0);
+    setPulseKey((k) => k + 1);
+  };
+
+  const renderLoadoutBar = () => {
+    const slotDefs: Array<{ id: CapstoneLoadoutSlotId; label: { en: string; zh: string } }> = [
+      { id: 'main', label: { en: 'Slot A · Standard', zh: 'A 標準主力' } },
+      { id: 'trial', label: { en: 'Slot B · Mutators', zh: 'B 突變特戰' } },
+      { id: 'pvp', label: { en: 'Slot C · 1v1 PvP', zh: 'C 1v1 擂台' } },
+    ];
+    return (
+      <div className="capstone-loadout-bar" role="group" aria-label="Strategy loadouts">
+        <span className="capstone-loadout-label mono">
+          {lang === 'zh-Hant' ? '戰術槽位' : 'LOADOUT'}
+        </span>
+        <div className="capstone-loadout-pills">
+          {slotDefs.map((sl) => (
+            <button
+              key={sl.id}
+              type="button"
+              className={`capstone-slot-btn mono ${loadouts.activeSlot === sl.id ? 'active' : ''}`}
+              onClick={() => handleSwitchSlot(sl.id)}
+            >
+              {t(sl.label, lang)}
+            </button>
+          ))}
+        </div>
+        {loadouts.activeSlot !== 'main' && (
+          <button
+            type="button"
+            className="capstone-pb-btn mono"
+            onClick={handleCopyMainToActiveSlot}
+            title={lang === 'zh-Hant' ? '把 A 槽的主力程式複製過來改寫' : 'Copy Slot A into this slot'}
+          >
+            {lang === 'zh-Hant' ? '↺ 複製 A 槽為範本' : '↺ Copy Slot A'}
+          </button>
+        )}
+      </div>
+    );
   };
 
   const updateNode = (id: string, patch: Partial<FlowRuleNode>) => {
@@ -734,24 +902,33 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
           <section className="capstone-left-pane">
             {/* Boss Mutator Trials */}
             <div className="capstone-mutator-bar" role="radiogroup" aria-label="Boss Mutator">
-              {CAPSTONE_MUTATORS.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={mutator === m.id}
-                  className={`capstone-mutator-pill ${mutator === m.id ? 'active' : ''}`}
-                  onClick={() => {
-                    sound.click();
-                    setMutator(m.id);
-                    setTurnIdx(0);
-                    setPulseKey((k) => k + 1);
-                  }}
-                  title={t(m.desc, lang)}
-                >
-                  <span className="mono">{t(m.badge, lang)}</span>
-                </button>
-              ))}
+              {CAPSTONE_MUTATORS.map((m) => {
+                const cleared = m.id !== 'none' && progress.clearedMutators.includes(m.id);
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={mutator === m.id}
+                    className={`capstone-mutator-pill ${mutator === m.id ? 'active' : ''} ${cleared ? 'cleared' : ''}`}
+                    onClick={() => {
+                      sound.click();
+                      setMutator(m.id);
+                      setTurnIdx(0);
+                      setPulseKey((k) => k + 1);
+                    }}
+                    title={t(m.desc, lang)}
+                  >
+                    <span className="mono">
+                      {t(m.badge, lang)}
+                      {cleared ? ' ✓' : ''}
+                    </span>
+                  </button>
+                );
+              })}
+              <span className="capstone-hint-tag mono">
+                {progress.clearedMutators.length}/4
+              </span>
             </div>
 
             <div className="capstone-tier-tabs" role="tablist">
@@ -885,6 +1062,8 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
           </section>
 
           <section className="capstone-right-pane">
+            {renderLoadoutBar()}
+
             <BossStrategyCard
               boss={activeBossRes.boss}
               activeResult={activeBossRes}
@@ -952,6 +1131,8 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
           project={project}
           normalReport={report}
           clearedMutators={progress.clearedMutators}
+          earnedMedalIds={progress.earnedMedals}
+          pvpWinsCount={progress.pvpRivalsBeaten.length}
           solvedDebugIds={progress.solvedDebugIds}
           onSolveDebug={(id) =>
             setProgress((prev) =>
@@ -960,15 +1141,28 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
                 : { ...prev, solvedDebugIds: [...prev.solvedDebugIds, id] },
             )
           }
-          onJumpToArenaTier={(targetTier) => {
+          onJumpToArenaTier={(targetTier, targetMutator) => {
             setTierIdx(targetTier);
+            if (targetMutator) setMutator(targetMutator);
             setStep('arena');
           }}
+          onJumpToPvp={() => setStep('pvp')}
           lang={lang}
         />
       ) : (
         <PvpDuelView
           project={project}
+          onChangeCode={(next) => updateProject({ code: next })}
+          starterCode={compileFlowchartToJava(project.nodes, project.defaultAction)}
+          loadoutBar={renderLoadoutBar()}
+          initialRival={pvpRivalArg}
+          onBeatRivals={(names) =>
+            setProgress((prev) => {
+              const merged = Array.from(new Set([...prev.pvpRivalsBeaten, ...names]));
+              if (merged.length === prev.pvpRivalsBeaten.length) return prev;
+              return { ...prev, pvpRivalsBeaten: merged };
+            })
+          }
           onBackToCode={() => setStep('arena')}
           lang={lang}
         />
@@ -1038,7 +1232,7 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
                 onClick={() => {
                   sound.click();
                   setShareOpen(false);
-                  onPreviewShowcase(project);
+                  onPreviewShowcase({ ...project, medals: progress.earnedMedals });
                 }}
               >
                 <Eye size={14} />
@@ -1089,16 +1283,16 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
                       : 'Name your mecha, build 4–6 decision nodes, and inspect where the starter loses.'}
                   </li>
                   <li>
-                    <strong>{lang === 'zh-Hant' ? '第 2 週（突變 & 特戰 & 抓蟲）' : 'Week 2 (Mutators & Debug)'}：</strong>
+                    <strong>{lang === 'zh-Hant' ? '第 2 週（3 槽配裝 & 4 突變 & 6 抓蟲）' : 'Week 2 (Loadouts, 4 Mutators & 6 Debug)'}：</strong>
                     {lang === 'zh-Hant'
-                      ? '全破 3 關衝 RANK S（780+）後，挑戰突變詞綴、6 項特戰勳章與 4 關抓蟲診所！'
-                      : 'Hit RANK S (780+), then conquer Mutators, 6 Special Medals, and the 4-bug Debug Clinic.'}
+                      ? '用 A/B 戰術槽切換配裝，全破拿 RANK S 後挑戰高頻／汲取／反傷／再生突變、8 項永久勳章與 6 關抓蟲診所！'
+                      : 'Use Slot A/B loadouts to hit RANK S, clear 4 Boss Mutators, earn 8 permanent medals, and solve 6 Debug Clinic bugs.'}
                   </li>
                   <li>
-                    <strong>{lang === 'zh-Hant' ? '第 3 週（1v1 擂台 & Demo Day）' : 'Week 3 (1v1 PvP & Demo Day)'}：</strong>
+                    <strong>{lang === 'zh-Hant' ? '第 3 週（5 關道館 & 全班淘汰賽）' : 'Week 3 (5-Rival Gym & Class Cup)'}：</strong>
                     {lang === 'zh-Hant'
-                      ? '去 1v1 擂台踢館 AI／同學機甲，交出「?showcase=」網址上台投影打班賽！'
-                      : 'Battle AI rivals or classmates in 1v1 PvP, then submit ?showcase= for Demo Day!'}
+                      ? '切到 C 槽在 1v1 擂台邊看對手程式碼邊改寫反制，打贏 5 位 AI 道館後交網址打全班循環賽 & 單淘汰冠軍盃！'
+                      : 'Switch to Slot C to scout and counter all 5 AI gym rivals live, then compete in the Class Round-Robin & Knockout Cup!'}
                   </li>
                 </ul>
               </div>

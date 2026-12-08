@@ -9,12 +9,15 @@ import {
   Globe,
   Pause,
   Play,
+  Swords,
+  Trophy,
 } from 'lucide-react';
 import { sound } from '../../engine/audio/synth';
 import { Lang, t } from '../../engine/i18n/text';
 import {
   buildShowcaseUrl,
   CapstoneProject,
+  classifyMechaStyle,
   evaluateCapstoneAllBosses,
 } from '../../game/capstone/capstoneEngine';
 import { CodeTerminal } from '../CodeTerminal';
@@ -25,6 +28,7 @@ import { FlowchartCanvas } from './FlowchartCanvas';
 export interface CapstoneShowcaseProps {
   project: CapstoneProject;
   onForkToStudio: (project: CapstoneProject) => void;
+  onChallengeInPvp?: (project: CapstoneProject) => void;
   onGoToMap: () => void;
   lang: Lang;
   onToggleLang: () => void;
@@ -33,6 +37,7 @@ export interface CapstoneShowcaseProps {
 export const CapstoneShowcase: React.FC<CapstoneShowcaseProps> = ({
   project,
   onForkToStudio,
+  onChallengeInPvp,
   onGoToMap,
   lang,
   onToggleLang,
@@ -40,6 +45,10 @@ export const CapstoneShowcase: React.FC<CapstoneShowcaseProps> = ({
   const report = useMemo(
     () => evaluateCapstoneAllBosses(project.code, project.nodes),
     [project.code, project.nodes],
+  );
+  const styleTag = useMemo(
+    () => classifyMechaStyle(project, report),
+    [project, report],
   );
   const [tierIdx, setTierIdx] = useState(() => (report.results[2]?.won ? 2 : 1));
   const [turnIdx, setTurnIdx] = useState(0);
@@ -135,6 +144,19 @@ export const CapstoneShowcase: React.FC<CapstoneShowcaseProps> = ({
             <GitFork size={14} />
             <span>{lang === 'zh-Hant' ? '以此為範本改寫' : 'Fork & Edit'}</span>
           </button>
+          {onChallengeInPvp && (
+            <button
+              type="button"
+              className="hud-btn hud-capstone-share"
+              onClick={() => {
+                sound.click();
+                onChallengeInPvp(project);
+              }}
+            >
+              <Swords size={14} />
+              <span>{lang === 'zh-Hant' ? '向他挑戰 1v1' : 'Challenge 1v1'}</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -149,6 +171,15 @@ export const CapstoneShowcase: React.FC<CapstoneShowcaseProps> = ({
               <strong>{project.author}</strong>
               {project.pitch ? ` — ${project.pitch}` : ''}
             </p>
+            <div className="capstone-scout-badges" style={{ marginTop: 6 }}>
+              <span className="sg-style-badge mono">{t(styleTag.badge, lang)}</span>
+              {project.medals && project.medals.length > 0 && (
+                <span className="capstone-hint-tag mono">
+                  <Trophy size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />
+                  {project.medals.length}/8 {lang === 'zh-Hant' ? '特戰勳章' : 'Medals'}
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="showcase-score-cards">
@@ -325,6 +356,19 @@ export const CapstoneShowcase: React.FC<CapstoneShowcaseProps> = ({
               onChange={() => {}}
             />
             <div className="showcase-footer-actions">
+              {onChallengeInPvp && (
+                <button
+                  type="button"
+                  className="tac-btn lime"
+                  onClick={() => {
+                    sound.click();
+                    onChallengeInPvp(project);
+                  }}
+                >
+                  <Swords size={14} />
+                  <span>{lang === 'zh-Hant' ? '⚔️ 跟這台機甲 1v1 單挑' : '⚔️ Challenge in 1v1'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 className="tac-btn primary"

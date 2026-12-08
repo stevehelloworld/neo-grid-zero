@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  advanceKnockoutMatch,
+  buildKnockoutBracket,
   buildShowcaseUrl,
   CAPSTONE_BOSSES,
   CAPSTONE_DEBUG_CASES,
   CAPSTONE_PVP_MAX_TURNS,
+  classifyMechaStyle,
   createCapstoneRivals,
   createDefaultCapstoneProject,
   createSampleGalleryProjects,
@@ -14,10 +17,12 @@ import {
   evaluateCapstoneChallenges,
   evaluateDebugCase,
   exportGalleryCsv,
+  findFirstMistakeTurnIdx,
   matchFlowchartNode,
   parseClassGalleryJson,
   parseShowcaseBatchInput,
   predictBossNextAttack,
+  runClassRoundRobin,
   serializeClassGalleryJson,
   simulateCapstoneBoss,
   simulateCapstonePvp,
@@ -258,17 +263,41 @@ describe('Capstone engine, flowchart compiler & showcase codec', () => {
     // Turn 1 odd: 30% of 14 = 4 reflected + 18 boss = 22 total dmg -> 100 - 22 = 78 HP
     expect(mirrorLog.endHp).toBe(78);
 
-    // 2. 6 Special Constraint Challenges
+    // 4th Mutator: regen (+5 HP on non-OVERDRIVE turns, canceled on OVERDRIVE armor break)
+    const regenStrikeLog = simulateCapstoneBoss(strikeCode, CAPSTONE_BOSSES[1], [], 'regen').logs[0];
+    expect(regenStrikeLog.endBossHp).toBe(135 - 14 + 5);
+    const odCode = `static String decideMove(int hp, int bossHp, int energy, int turn) {
+      if (energy >= 40) return "OVERDRIVE";
+      return "STRIKE";
+    }`;
+    const regenOdLog = simulateCapstoneBoss(odCode, CAPSTONE_BOSSES[1], [], 'regen').logs[1];
+    expect(regenOdLog.move).toBe('OVERDRIVE');
+    expect(regenOdLog.note.en).toContain('Armor Break');
+
+    // 2. 8 Special Constraint Challenges + Persistent Medal Unlocks
     const starter = createDefaultCapstoneProject('zh-Hant');
     const starterChallenges = evaluateCapstoneChallenges(
       starter,
       evaluateCapstoneAllBosses(starter.code, starter.nodes),
       [],
     );
-    expect(starterChallenges).toHaveLength(6);
+    expect(starterChallenges).toHaveLength(8);
     expect(starterChallenges.every((c) => !c.passed)).toBe(true);
 
+    const persistentStarter = evaluateCapstoneChallenges(
+      starter,
+      evaluateCapstoneAllBosses(starter.code, starter.nodes),
+      ['rapid', 'siphon', 'mirror', 'regen'],
+      ['speedrun'],
+      5,
+    );
+    expect(persistentStarter.find((c) => c.id === 'speedrun')?.passed).toBe(true);
+    expect(persistentStarter.find((c) => c.id === 'speedrun')?.passedNow).toBe(false);
+    expect(persistentStarter.find((c) => c.id === 'mutator-all')?.passed).toBe(true);
+    expect(persistentStarter.find((c) => c.id === 'pvp-gym')?.passed).toBe(true);
+
     const champ = createSampleGalleryProjects('zh-Hant')[1].project;
+    expect(simulateCapstoneBoss(champ.code, CAPSTONE_BOSSES[1], champ.nodes, 'regen').won).toBe(true);
     const champChallenges = evaluateCapstoneChallenges(
       champ,
       evaluateCapstoneAllBosses(champ.code, champ.nodes),
@@ -293,10 +322,14 @@ describe('Capstone engine, flowchart compiler & showcase codec', () => {
     expect(golfChallenges.find((c) => c.id === 'golf')?.passed).toBe(true);
     expect(golfChallenges.find((c) => c.id === 'mutator')?.passed).toBe(true);
 
-    // 3. All 4 Debug Clinic Cases: buggy fails, intended fix passes
-    expect(CAPSTONE_DEBUG_CASES).toHaveLength(4);
+    // 3. All 6 Debug Clinic Cases: buggy fails, intended fix passes, findFirstMistakeTurnIdx locates mistake
+    expect(CAPSTONE_DEBUG_CASES).toHaveLength(6);
     for (const dbg of CAPSTONE_DEBUG_CASES) {
-      expect(evaluateDebugCase(dbg, dbg.buggyCode).passed).toBe(false);
+      const res = evaluateDebugCase(dbg, dbg.buggyCode);
+      expect(res.passed).toBe(false);
+      const mistIdx = findFirstMistakeTurnIdx(res.result);
+      expect(mistIdx).toBeGreaterThanOrEqual(0);
+      expect(mistIdx).toBeLessThan(res.result.logs.length);
     }
     expect(
       evaluateDebugCase(
@@ -322,11 +355,33 @@ describe('Capstone engine, flowchart compiler & showcase codec', () => {
         CAPSTONE_DEBUG_CASES[3].buggyCode.replace('hp <= 25', 'hp <= 55'),
       ).passed,
     ).toBe(true);
+    expect(
+      evaluateDebugCase(
+        CAPSTONE_DEBUG_CASES[4],
+        CAPSTONE_DEBUG_CASES[4].buggyCode.replace('turn % 3 == 0', 'turn % 2 == 0'),
+      ).passed,
+    ).toBe(true);
+    expect(
+      evaluateDebugCase(
+        CAPSTONE_DEBUG_CASES[5],
+        CAPSTONE_DEBUG_CASES[5].buggyCode.replace('turn % 2 == 1', 'turn % 2 == 0'),
+      ).passed,
+    ).toBe(true);
 
-    // 4. 1v1 PvP & 3 AI Rivals
+    // 4. 1v1 PvP & 5 AI Rivals
     const rivals = createCapstoneRivals('zh-Hant');
-    expect(rivals).toHaveLength(3);
-    expect(rivals.map((r) => r.mechName)).toEqual(['BERSERKER-X', 'IRON-AEGIS', 'NOVA-PRIME']);
+    expect(rivals).toHaveLength(5);
+    expect(rivals.map((r) => r.mechName)).toEqual([
+      'BERSERKER-X',
+      'IRON-AEGIS',
+      'NOVA-PRIME',
+      'MIRAGE-TURTLE',
+      'APEX-PUNISHER',
+    ]);
+    for (const rival of rivals) {
+      const rTest = simulateCapstonePvp(starter, rival);
+      expect(rTest.rightError).toBeUndefined();
+    }
 
     const pvpStarterVsNova = simulateCapstonePvp(starter, rivals[2]);
     expect(pvpStarterVsNova.winner).toBe('right');
@@ -368,5 +423,51 @@ describe('Capstone engine, flowchart compiler & showcase codec', () => {
     expect(chargeMirror.rightFinalHp).toBe(100);
     expect(chargeMirror.winner).toBe('draw');
     expect(elapsedMs).toBeLessThan(500);
+  });
+
+  it('round-trips medals in showcase URLs and runs Class Round-Robin + Knockout Brackets cleanly', () => {
+    const samples = createSampleGalleryProjects('zh-Hant');
+    const badged = {
+      ...samples[1].project,
+      medals: ['zero-err', 'mutator-all', 'pvp-gym'],
+    };
+    const encoded = buildShowcaseUrl(badged, 'https://demo.local', '/').split('showcase=')[1];
+    const decoded = decodeShowcasePayload(decodeURIComponent(encoded));
+    expect(decoded?.medals).toEqual(['zero-err', 'mutator-all', 'pvp-gym']);
+
+    const style = classifyMechaStyle(
+      badged,
+      evaluateCapstoneAllBosses(badged.code, badged.nodes),
+    );
+    expect(['shield', 'burst', 'sustain', 'balanced']).toContain(style.id);
+
+    const rookieEntry = {
+      id: 'gal-rookie',
+      rawPayload: 'rookie',
+      project: createDefaultCapstoneProject('zh-Hant'),
+    };
+    const pool = [...samples, rookieEntry];
+    const rr = runClassRoundRobin(pool);
+    expect(rr.standings).toHaveLength(3);
+    expect(rr.standings[0].matches).toBe(2);
+
+    const bracket3 = buildKnockoutBracket(pool, 8);
+    expect(bracket3.size).toBe(4);
+    expect(bracket3.rounds).toHaveLength(2);
+    expect(bracket3.rounds[0][0].status).toBe('done');
+    expect(bracket3.rounds[0][0].summary).toBe('BYE');
+    expect(bracket3.rounds[0][1].status).toBe('ready');
+
+    const readyMatch = bracket3.rounds[0][1];
+    const step1 = advanceKnockoutMatch(bracket3, readyMatch.id, readyMatch.leftId!, 'Win 1');
+    expect(step1.rounds[1][0].status).toBe('ready');
+    const step2 = advanceKnockoutMatch(step1, step1.rounds[1][0].id, readyMatch.leftId!, 'Champ');
+    expect(step2.championId).toBe(readyMatch.leftId);
+
+    const e4 = { ...rookieEntry, id: 'gal-4' };
+    const e5 = { ...rookieEntry, id: 'gal-5' };
+    const bracket5 = buildKnockoutBracket([...pool, e4, e5], 8);
+    expect(bracket5.size).toBe(8);
+    expect(bracket5.rounds).toHaveLength(3);
   });
 });

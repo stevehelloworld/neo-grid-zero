@@ -1,8 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeftRight,
+  BarChart3,
   Check,
   ChevronLeft,
   ChevronRight,
+  Code2,
+  Crown,
   Download,
   FileDown,
   FileUp,
@@ -12,25 +16,33 @@ import {
   Pause,
   Play,
   Plus,
+  RotateCcw,
   Sparkles,
   Swords,
+  Timer,
   Trash2,
   Trophy,
   X,
+  Zap,
 } from 'lucide-react';
 import { sound } from '../../engine/audio/synth';
 import { Lang, t } from '../../engine/i18n/text';
 import {
+  advanceKnockoutMatch,
+  buildKnockoutBracket,
   CapstoneEvalReport,
   CapstoneProject,
+  classifyMechaStyle,
   createSampleGalleryProjects,
   evaluateCapstoneAllBosses,
   exportGalleryCsv,
   fetchPublishedClassGallery,
   formatRuleExpression,
+  KnockoutBracket,
   loadTeacherGallery,
   parseClassGalleryJson,
   parseShowcaseBatchInput,
+  runClassRoundRobin,
   saveTeacherGallery,
   serializeClassGalleryJson,
   simulateCapstonePvp,
@@ -63,12 +75,20 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang, readOnly
   const [copiedGalleryUrl, setCopiedGalleryUrl] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [stageMode, setStageMode] = useState<'solo' | 'pvp'>('solo');
+  const [stageMode, setStageMode] = useState<'solo' | 'pvp' | 'tournament'>('solo');
   const [leftPvpId, setLeftPvpId] = useState<string | null>(null);
   const [rightPvpId, setRightPvpId] = useState<string | null>(null);
   const [pvpTurnIdx, setPvpTurnIdx] = useState(0);
   const [pvpPlaying, setPvpPlaying] = useState(false);
+  const [pvpAutoPlayPending, setPvpAutoPlayPending] = useState(false);
   const [pvpPulseKey, setPvpPulseKey] = useState(0);
+  const [showCodeCompare, setShowCodeCompare] = useState(false);
+  const [timerSec, setTimerSec] = useState(120);
+  const [timerRunning, setTimerRunning] = useState(false);
+  const [tourneyTab, setTourneyTab] = useState<'roundrobin' | 'knockout'>('roundrobin');
+  const [bracketMaxSize, setBracketMaxSize] = useState<4 | 8 | 16>(8);
+  const [bracketState, setBracketState] = useState<KnockoutBracket | null>(null);
+  const [activeBracketMatchId, setActiveBracketMatchId] = useState<string | null>(null);
   const [tierIdx, setTierIdx] = useState(2); // Highlight Overlord or highest cleared tier
   const [turnIdx, setTurnIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -149,8 +169,23 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang, readOnly
 
   useEffect(() => {
     setPvpTurnIdx(0);
-    setPvpPlaying(false);
-  }, [leftPvpItem?.entry.id, rightPvpItem?.entry.id, stageMode]);
+    setPvpPlaying(pvpAutoPlayPending);
+    if (pvpAutoPlayPending) {
+      setPvpAutoPlayPending(false);
+    }
+  }, [leftPvpItem?.entry.id, rightPvpItem?.entry.id, stageMode, pvpAutoPlayPending]);
+
+  useEffect(() => {
+    if (!timerRunning) return;
+    if (timerSec <= 0) {
+      setTimerRunning(false);
+      return;
+    }
+    const tid = window.setTimeout(() => {
+      setTimerSec((s) => Math.max(0, s - 1));
+    }, 1000);
+    return () => window.clearTimeout(tid);
+  }, [timerRunning, timerSec]);
 
   useEffect(() => {
     if (!pvpPlaying || !pvpResult) return;
@@ -183,7 +218,121 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang, readOnly
     setTierIdx(bestTier);
     setTurnIdx(0);
     setPlaying(false);
+    setTimerSec(120);
+    setTimerRunning(false);
   }, [activeItem?.entry.id]);
+
+  const entryById = useMemo(
+    () => new Map(rankedItems.map((it) => [it.entry.id, it])),
+    [rankedItems],
+  );
+
+  const rosterSig = useMemo(
+    () => `${rankedItems.map((it) => it.entry.id).join('|')}@${bracketMaxSize}`,
+    [rankedItems, bracketMaxSize],
+  );
+  const prevRosterSigRef = useRef('');
+  useEffect(() => {
+    if (prevRosterSigRef.current === rosterSig && bracketState) return;
+    prevRosterSigRef.current = rosterSig;
+    if (rankedItems.length >= 2) {
+      setBracketState(
+        buildKnockoutBracket(
+          rankedItems.map((it) => it.entry),
+          bracketMaxSize,
+        ),
+      );
+      setActiveBracketMatchId(null);
+    } else {
+      setBracketState(null);
+      setActiveBracketMatchId(null);
+    }
+  }, [rosterSig, rankedItems, bracketMaxSize, bracketState]);
+
+  const roundRobin = useMemo(() => {
+    if (stageMode !== 'tournament' || rankedItems.length < 2) return null;
+    return runClassRoundRobin(rankedItems.map((it) => it.entry));
+  }, [stageMode, rankedItems]);
+
+  const activeStyle = useMemo(
+    () => (activeItem ? classifyMechaStyle(activeItem.project, activeItem.report) : null),
+    [activeItem],
+  );
+
+  const formatMmSs = (secs: number) => {
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
+  const resolveMatchIds = (leftId: string, rightId: string): { winnerId: string; summary: string } => {
+    const leftEntry = entryById.get(leftId);
+    const rightEntry = entryById.get(rightId);
+    if (!leftEntry || !rightEntry) {
+      return { winnerId: leftId, summary: 'BYE' };
+    }
+    const sim = simulateCapstonePvp(leftEntry.project, rightEntry.project);
+    let winnerId: string;
+    if (sim.winner === 'left') winnerId = leftId;
+    else if (sim.winner === 'right') winnerId = rightId;
+    else if (sim.leftTotalDmg !== sim.rightTotalDmg) {
+      winnerId = sim.leftTotalDmg > sim.rightTotalDmg ? leftId : rightId;
+    } else {
+      winnerId = leftEntry.rankPosition <= rightEntry.rankPosition ? leftId : rightId;
+    }
+    const winItem = entryById.get(winnerId);
+    const summary = `${winItem?.project.mechName ?? ''} (${sim.turnsUsed}T)`;
+    return { winnerId, summary };
+  };
+
+  const handleQuickSimMatch = (matchId: string, leftId: string, rightId: string) => {
+    if (!bracketState) return;
+    sound.deploy();
+    const { winnerId, summary } = resolveMatchIds(leftId, rightId);
+    setBracketState((prev) => (prev ? advanceKnockoutMatch(prev, matchId, winnerId, summary) : prev));
+  };
+
+  const handleSimulateFullBracket = () => {
+    if (rankedItems.length < 2) return;
+    sound.missionClear();
+    let curr =
+      bracketState ??
+      buildKnockoutBracket(
+        rankedItems.map((it) => it.entry),
+        bracketMaxSize,
+      );
+    for (let r = 0; r < curr.rounds.length; r++) {
+      for (let m = 0; m < curr.rounds[r].length; m++) {
+        const match = curr.rounds[r][m];
+        if (match.status === 'ready' && match.leftId && match.rightId) {
+          const { winnerId, summary } = resolveMatchIds(match.leftId, match.rightId);
+          curr = advanceKnockoutMatch(curr, match.id, winnerId, summary);
+        }
+      }
+    }
+    setBracketState(curr);
+  };
+
+  const handleResetBracket = () => {
+    if (rankedItems.length < 2) return;
+    sound.click();
+    setBracketState(
+      buildKnockoutBracket(
+        rankedItems.map((it) => it.entry),
+        bracketMaxSize,
+      ),
+    );
+    setActiveBracketMatchId(null);
+  };
+
+  const handleProjectBracketMatch = (matchId: string, leftId: string, rightId: string) => {
+    sound.deploy();
+    setActiveBracketMatchId(matchId);
+    setLeftPvpId(leftId);
+    setRightPvpId(rightId);
+    setPvpAutoPlayPending(true);
+    setStageMode('pvp');
+  };
 
   useEffect(() => {
     setTurnIdx(0);
@@ -627,12 +776,140 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang, readOnly
               }}
             >
               <Swords size={14} />
-              <span>{t({ en: 'Class 1v1 Tournament', zh: '⚔️ 全班 1v1 擂台賽' }, lang)}</span>
+              <span>{t({ en: '1v1 Battle Projector', zh: '⚔️ 1v1 單挑投影' }, lang)}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={stageMode === 'tournament'}
+              className={`capstone-act-tab ${stageMode === 'tournament' ? 'active' : ''}`}
+              onClick={() => {
+                sound.click();
+                setStageMode('tournament');
+              }}
+            >
+              <Crown size={14} />
+              <span>{t({ en: 'Class Round-Robin & Cup', zh: '👑 全班循環賽 & 淘汰盃' }, lang)}</span>
             </button>
           </div>
 
           {stageMode === 'pvp' && leftPvpItem && rightPvpItem && pvpResult ? (
             <section className="capstone-card sg-pvp-stage" aria-label="Classroom 1v1 Tournament">
+              {activeBracketMatchId && bracketState && (
+                <div className="sg-bracket-live-banner">
+                  <span className="mono">
+                    🏆{' '}
+                    {t(
+                      {
+                        en: `Knockout Match: ${leftPvpItem.project.mechName} vs ${rightPvpItem.project.mechName}`,
+                        zh: `淘汰賽投影中：${leftPvpItem.project.mechName} VS ${rightPvpItem.project.mechName}`,
+                      },
+                      lang,
+                    )}
+                  </span>
+                  <div className="sg-bracket-banner-btns">
+                    {pvpResult.winner === 'left' || pvpResult.winner === 'right' ? (
+                      <button
+                        type="button"
+                        className="tac-btn lime"
+                        onClick={() => {
+                          const winItem =
+                            pvpResult.winner === 'left' ? leftPvpItem : rightPvpItem;
+                          sound.missionClear();
+                          setBracketState((prev) =>
+                            prev
+                              ? advanceKnockoutMatch(
+                                  prev,
+                                  activeBracketMatchId,
+                                  winItem.entry.id,
+                                  `${winItem.project.mechName} (${pvpResult.turnsUsed}T)`,
+                                )
+                              : prev,
+                          );
+                          setActiveBracketMatchId(null);
+                          setStageMode('tournament');
+                          setTourneyTab('knockout');
+                        }}
+                      >
+                        <Check size={14} />
+                        <span>
+                          {lang === 'zh-Hant'
+                            ? `宣告 ${pvpResult.winner === 'left' ? leftPvpItem.project.mechName : rightPvpItem.project.mechName} 晉級並返回賽程表`
+                            : `Advance ${pvpResult.winner === 'left' ? leftPvpItem.project.mechName : rightPvpItem.project.mechName} to Bracket`}
+                        </span>
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="tac-btn lime"
+                          onClick={() => {
+                            sound.missionClear();
+                            setBracketState((prev) =>
+                              prev
+                                ? advanceKnockoutMatch(
+                                    prev,
+                                    activeBracketMatchId,
+                                    leftPvpItem.entry.id,
+                                    `${leftPvpItem.project.mechName} (Adv)`,
+                                  )
+                                : prev,
+                            );
+                            setActiveBracketMatchId(null);
+                            setStageMode('tournament');
+                            setTourneyTab('knockout');
+                          }}
+                        >
+                          <span>
+                            {lang === 'zh-Hant'
+                              ? `宣告藍方 ${leftPvpItem.project.mechName} 晉級`
+                              : `Advance ${leftPvpItem.project.mechName}`}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="tac-btn lime"
+                          onClick={() => {
+                            sound.missionClear();
+                            setBracketState((prev) =>
+                              prev
+                                ? advanceKnockoutMatch(
+                                    prev,
+                                    activeBracketMatchId,
+                                    rightPvpItem.entry.id,
+                                    `${rightPvpItem.project.mechName} (Adv)`,
+                                  )
+                                : prev,
+                            );
+                            setActiveBracketMatchId(null);
+                            setStageMode('tournament');
+                            setTourneyTab('knockout');
+                          }}
+                        >
+                          <span>
+                            {lang === 'zh-Hant'
+                              ? `宣告紅方 ${rightPvpItem.project.mechName} 晉級`
+                              : `Advance ${rightPvpItem.project.mechName}`}
+                          </span>
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      className="tac-btn ghost"
+                      onClick={() => {
+                        sound.click();
+                        setActiveBracketMatchId(null);
+                        setStageMode('tournament');
+                        setTourneyTab('knockout');
+                      }}
+                    >
+                      <span>{lang === 'zh-Hant' ? '← 返回賽程表' : '← Back to Bracket'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="capstone-card-head">
                 <span className="mono">
                   {t(
@@ -645,7 +922,7 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang, readOnly
                 </span>
               </div>
 
-              <div className="sg-pvp-pickers">
+              <div className="sg-pvp-pickers-row">
                 <label className="capstone-input-group">
                   <span>{t({ en: 'Blue Corner (Left)', zh: '藍方選手（左側）' }, lang)}</span>
                   <select
@@ -662,6 +939,23 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang, readOnly
                     ))}
                   </select>
                 </label>
+
+                <button
+                  type="button"
+                  className="capstone-pb-btn sg-swap-btn"
+                  onClick={() => {
+                    sound.click();
+                    const curL = leftPvpItem.entry.id;
+                    const curR = rightPvpItem.entry.id;
+                    setLeftPvpId(curR);
+                    setRightPvpId(curL);
+                  }}
+                  title={lang === 'zh-Hant' ? '交換藍紅雙方位置' : 'Swap Blue & Red sides'}
+                >
+                  <ArrowLeftRight size={14} />
+                  <span>{lang === 'zh-Hant' ? '交換紅藍方' : 'Swap'}</span>
+                </button>
+
                 <label className="capstone-input-group">
                   <span>{t({ en: 'Red Corner (Right)', zh: '紅方選手（右側）' }, lang)}</span>
                   <select
@@ -774,6 +1068,390 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang, readOnly
                 }}
                 lang={lang}
               />
+
+              <div className="sg-compare-bar">
+                <button
+                  type="button"
+                  className="tac-btn ghost"
+                  onClick={() => {
+                    sound.click();
+                    setShowCodeCompare((v) => !v);
+                  }}
+                >
+                  <Code2 size={14} />
+                  <span>
+                    {showCodeCompare
+                      ? lang === 'zh-Hant'
+                        ? '收合雙方程式碼對照'
+                        : 'Hide Side-by-Side Java'
+                      : lang === 'zh-Hant'
+                        ? '</> 並排對照雙方程式碼'
+                        : '</> Compare Both Bots’ Java'}
+                  </span>
+                </button>
+              </div>
+
+              {showCodeCompare && (
+                <div className="sg-code-compare">
+                  <div className="capstone-card">
+                    <div className="capstone-card-head">
+                      <span className="mono" style={{ color: '#00F0FF' }}>
+                        BLUE // {leftPvpItem.project.mechName} ({leftPvpItem.project.author})
+                      </span>
+                    </div>
+                    <CodeTerminal
+                      value={leftPvpItem.project.code}
+                      readOnly
+                      lang={lang}
+                      onChange={() => {}}
+                    />
+                  </div>
+                  <div className="capstone-card">
+                    <div className="capstone-card-head">
+                      <span className="mono" style={{ color: '#fb7185' }}>
+                        RED // {rightPvpItem.project.mechName} ({rightPvpItem.project.author})
+                      </span>
+                    </div>
+                    <CodeTerminal
+                      value={rightPvpItem.project.code}
+                      readOnly
+                      lang={lang}
+                      onChange={() => {}}
+                    />
+                  </div>
+                </div>
+              )}
+            </section>
+          ) : stageMode === 'tournament' ? (
+            <section className="capstone-card sg-tourney-shell" aria-label="Class Tournament">
+              {rankedItems.length < 2 ? (
+                <div className="sg-empty">
+                  <Crown size={28} color="#B8FF3C" />
+                  <h3>{t({ en: 'Need At Least 2 Mechas', zh: '至少需要 2 位學生機甲才能開賽' }, lang)}</h3>
+                  <p>
+                    {t(
+                      {
+                        en: 'Import showcase URLs or click "Load 2 Demo Entries" above first.',
+                        zh: '請先匯入學生網址或點上方「載入 2 組示範對比」。',
+                      },
+                      lang,
+                    )}
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="sg-tourney-head">
+                    <div className="capstone-activities-tabs" role="tablist">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={tourneyTab === 'roundrobin'}
+                        className={`capstone-act-tab ${tourneyTab === 'roundrobin' ? 'active' : ''}`}
+                        onClick={() => {
+                          sound.click();
+                          setTourneyTab('roundrobin');
+                        }}
+                      >
+                        <BarChart3 size={14} />
+                        <span>{t({ en: 'Round-Robin Standings & Matrix', zh: '📊 全班循環賽積分榜' }, lang)}</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={tourneyTab === 'knockout'}
+                        className={`capstone-act-tab ${tourneyTab === 'knockout' ? 'active' : ''}`}
+                        onClick={() => {
+                          sound.click();
+                          setTourneyTab('knockout');
+                        }}
+                      >
+                        <Crown size={14} />
+                        <span>{t({ en: 'Knockout Champion Cup', zh: '🏆 單淘汰冠軍盃賽程' }, lang)}</span>
+                      </button>
+                    </div>
+
+                    {tourneyTab === 'knockout' && (
+                      <div className="sg-bracket-controls">
+                        {rankedItems.length >= 5 && (
+                          <div className="sg-size-pills">
+                            {([4, 8, 16] as const).map((sz) => (
+                              <button
+                                key={sz}
+                                type="button"
+                                className={`capstone-pb-btn mono ${bracketMaxSize === sz ? 'primary' : ''}`}
+                                onClick={() => {
+                                  sound.click();
+                                  setBracketMaxSize(sz);
+                                }}
+                              >
+                                {sz}{lang === 'zh-Hant' ? '強' : 'P'}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          className="tac-btn lime"
+                          onClick={handleSimulateFullBracket}
+                        >
+                          <Zap size={13} />
+                          <span>{t({ en: 'Auto-Sim Full Cup', zh: '⚡ 一鍵模擬全部賽程' }, lang)}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="tac-btn ghost"
+                          onClick={handleResetBracket}
+                        >
+                          <RotateCcw size={13} />
+                          <span>{t({ en: 'Reset Cup', zh: '↺ 重置賽程' }, lang)}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {tourneyTab === 'roundrobin' && roundRobin ? (
+                    <div className="sg-rr-wrap">
+                      <div className="sg-rr-table-scroll">
+                        <table className="sg-rr-table">
+                          <thead>
+                            <tr>
+                              <th>#</th>
+                              <th>{lang === 'zh-Hant' ? '機甲 / 作者' : 'Mecha / Pilot'}</th>
+                              <th>{lang === 'zh-Hant' ? '勝-平-負' : 'W-D-L'}</th>
+                              <th>{lang === 'zh-Hant' ? '積分' : 'PTS'}</th>
+                              <th>{lang === 'zh-Hant' ? '勝率' : 'Win%'}</th>
+                              <th>{lang === 'zh-Hant' ? '平均回合' : 'Avg T'}</th>
+                              <th>{lang === 'zh-Hant' ? '累積輸出' : 'Total DMG'}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {roundRobin.standings.map((st, idx) => {
+                              const winRate =
+                                st.matches > 0 ? Math.round((st.wins / st.matches) * 100) : 0;
+                              return (
+                                <tr key={st.entryId}>
+                                  <td className="mono">#{idx + 1}</td>
+                                  <td>
+                                    <strong>{st.mechName}</strong>{' '}
+                                    <span className="sg-rr-author">{st.author}</span>
+                                  </td>
+                                  <td className="mono">
+                                    {st.wins}-{st.draws}-{st.losses}
+                                  </td>
+                                  <td className="mono sg-rr-pts">{st.points}</td>
+                                  <td className="mono">{winRate}%</td>
+                                  <td className="mono">{st.avgTurns}T</td>
+                                  <td className="mono">{st.totalDmg}</td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div className="sg-card-subhead mono">
+                        {lang === 'zh-Hant'
+                          ? '⚔️ 雙人交手矩陣（點擊任一對戰格直接開播 1v1 投影！）'
+                          : '⚔️ HEAD-TO-HEAD MATRIX (CLICK ANY CELL TO PROJECT 1V1 DUEL!)'}
+                      </div>
+
+                      <div className="sg-h2h-wrap">
+                        <table className="sg-h2h-table mono">
+                          <thead>
+                            <tr>
+                              <th />
+                              {roundRobin.standings.slice(0, 16).map((col) => (
+                                <th key={col.entryId} title={col.mechName}>
+                                  {col.mechName.slice(0, 8)}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {roundRobin.standings.slice(0, 16).map((row) => (
+                              <tr key={row.entryId}>
+                                <th title={row.mechName}>{row.mechName.slice(0, 10)}</th>
+                                {roundRobin.standings.slice(0, 16).map((col) => {
+                                  if (row.entryId === col.entryId) {
+                                    return (
+                                      <td key={col.entryId} className="sg-h2h-self">
+                                        —
+                                      </td>
+                                    );
+                                  }
+                                  const cell = roundRobin.cells[`${row.entryId}__${col.entryId}`];
+                                  if (!cell) {
+                                    return <td key={col.entryId}>—</td>;
+                                  }
+                                  const cls =
+                                    cell.outcome === 'left'
+                                      ? 'win'
+                                      : cell.outcome === 'right'
+                                        ? 'loss'
+                                        : 'draw';
+                                  const tag =
+                                    cell.outcome === 'left'
+                                      ? 'W'
+                                      : cell.outcome === 'right'
+                                        ? 'L'
+                                        : 'D';
+                                  return (
+                                    <td key={col.entryId}>
+                                      <button
+                                        type="button"
+                                        className={`sg-h2h-cell ${cls}`}
+                                        onClick={() => {
+                                          sound.deploy();
+                                          setActiveBracketMatchId(null);
+                                          setLeftPvpId(row.entryId);
+                                          setRightPvpId(col.entryId);
+                                          setPvpAutoPlayPending(true);
+                                          setStageMode('pvp');
+                                        }}
+                                        title={`${row.mechName} vs ${col.mechName} (${cell.turnsUsed}T)`}
+                                      >
+                                        {tag} {cell.turnsUsed}T
+                                      </button>
+                                    </td>
+                                  );
+                                })}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  ) : bracketState ? (
+                    <div className="sg-bracket-scroll">
+                      <div className="sg-bracket-grid">
+                        {bracketState.rounds.map((round, rIdx) => {
+                          const totalR = bracketState.rounds.length;
+                          const roundLabel =
+                            rIdx === totalR - 1
+                              ? lang === 'zh-Hant'
+                                ? '總決賽 FINALS'
+                                : 'FINALS'
+                              : rIdx === totalR - 2
+                                ? lang === 'zh-Hant'
+                                  ? '準決賽 SEMIS'
+                                  : 'SEMIFINALS'
+                                : lang === 'zh-Hant'
+                                  ? `第 ${rIdx + 1} 輪 R${rIdx + 1}`
+                                  : `ROUND ${rIdx + 1}`;
+                          return (
+                            <div key={rIdx} className="sg-bracket-round">
+                              <div className="sg-bracket-rhead mono">{roundLabel}</div>
+                              <div className="sg-bracket-matches">
+                                {round.map((match) => {
+                                  const leftItem = match.leftId ? entryById.get(match.leftId) : null;
+                                  const rightItem = match.rightId ? entryById.get(match.rightId) : null;
+                                  return (
+                                    <div key={match.id} className={`sg-bracket-match ${match.status}`}>
+                                      <div
+                                        className={`sg-bm-slot ${match.winnerId && match.winnerId === match.leftId ? 'winner' : ''}`}
+                                      >
+                                        <span className="mono">
+                                          {leftItem
+                                            ? `#${leftItem.rankPosition} ${leftItem.project.mechName}`
+                                            : match.summary === 'BYE'
+                                              ? '— BYE —'
+                                              : lang === 'zh-Hant'
+                                                ? '待定'
+                                                : 'TBD'}
+                                        </span>
+                                      </div>
+                                      <div
+                                        className={`sg-bm-slot ${match.winnerId && match.winnerId === match.rightId ? 'winner' : ''}`}
+                                      >
+                                        <span className="mono">
+                                          {rightItem
+                                            ? `#${rightItem.rankPosition} ${rightItem.project.mechName}`
+                                            : match.summary === 'BYE'
+                                              ? '— BYE —'
+                                              : lang === 'zh-Hant'
+                                                ? '待定'
+                                                : 'TBD'}
+                                        </span>
+                                      </div>
+
+                                      {match.status === 'ready' && match.leftId && match.rightId && (
+                                        <div className="sg-bm-actions">
+                                          <button
+                                            type="button"
+                                            className="capstone-pb-btn primary"
+                                            onClick={() =>
+                                              handleProjectBracketMatch(
+                                                match.id,
+                                                match.leftId!,
+                                                match.rightId!,
+                                              )
+                                            }
+                                          >
+                                            <Play size={12} />
+                                            <span>{lang === 'zh-Hant' ? '上台投影開打' : 'Project'}</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            className="capstone-pb-btn"
+                                            onClick={() =>
+                                              handleQuickSimMatch(
+                                                match.id,
+                                                match.leftId!,
+                                                match.rightId!,
+                                              )
+                                            }
+                                          >
+                                            <Zap size={12} />
+                                            <span>{lang === 'zh-Hant' ? '快算' : 'Sim'}</span>
+                                          </button>
+                                        </div>
+                                      )}
+
+                                      {match.status === 'done' && match.summary && (
+                                        <div className="sg-bm-done mono">{match.summary}</div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                        {/* Champion Pedestal */}
+                        <div className="sg-bracket-round sg-champion-col">
+                          <div className="sg-bracket-rhead mono">
+                            👑 {lang === 'zh-Hant' ? '全班總冠軍' : 'CHAMPION'}
+                          </div>
+                          {(() => {
+                            const champ = bracketState.championId
+                              ? entryById.get(bracketState.championId)
+                              : null;
+                            return (
+                              <div className={`sg-champion-card ${champ ? 'crowned' : ''}`}>
+                                <Crown size={28} color={champ ? '#B8FF3C' : '#64748b'} />
+                                {champ ? (
+                                  <>
+                                    <strong className="mono">{champ.project.mechName}</strong>
+                                    <span>{champ.project.author}</span>
+                                    <span className="capstone-hint-tag mono">
+                                      BOSS {champ.report.rank} · {champ.report.totalScore} PTS
+                                    </span>
+                                  </>
+                                ) : (
+                                  <span className="mono">
+                                    {lang === 'zh-Hant' ? '尚未產生總冠軍' : 'Awaiting Champion'}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })()}
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
+                </>
+              )}
             </section>
           ) : (
         <div className="sg-workspace">
@@ -856,6 +1534,46 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang, readOnly
                   {activeItem.project.pitch && (
                     <p className="showcase-author">{activeItem.project.pitch}</p>
                   )}
+                  <div className="capstone-scout-badges" style={{ marginTop: 6 }}>
+                    {activeStyle && (
+                      <span className="sg-style-badge mono">{t(activeStyle.badge, lang)}</span>
+                    )}
+                    {activeItem.project.medals && activeItem.project.medals.length > 0 && (
+                      <span className="capstone-hint-tag mono">
+                        🏅 {activeItem.project.medals.length}/8
+                      </span>
+                    )}
+                    {!readOnly && (
+                      <div
+                        className={`sg-timer-pill mono ${
+                          timerSec === 0 ? 'done' : timerSec <= 30 ? 'warn' : ''
+                        }`}
+                      >
+                        <Timer size={12} />
+                        <strong>{formatMmSs(timerSec)}</strong>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            sound.click();
+                            setTimerRunning((r) => !r);
+                          }}
+                        >
+                          {timerRunning ? (lang === 'zh-Hant' ? '暫停' : 'Pause') : lang === 'zh-Hant' ? '計時' : 'Start'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            sound.click();
+                            setTimerRunning(false);
+                            setTimerSec(120);
+                          }}
+                          title={lang === 'zh-Hant' ? '重設 2 分鐘' : 'Reset 02:00'}
+                        >
+                          ↺
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
                 <div className="showcase-score-cards">
                   <div className="showcase-rank-card mono">

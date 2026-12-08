@@ -1,10 +1,13 @@
-import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Bug,
   Check,
   ChevronLeft,
   ChevronRight,
+  Crosshair,
+  Eye,
+  EyeOff,
   HelpCircle,
   Pause,
   Play,
@@ -21,15 +24,19 @@ import {
   CAPSTONE_DEBUG_CASES,
   CapstoneEvalReport,
   CapstoneProject,
+  classifyMechaStyle,
   createCapstoneRivals,
   decodeShowcasePayload,
+  evaluateCapstoneAllBosses,
   evaluateCapstoneChallenges,
   evaluateDebugCase,
+  fetchPublishedClassGallery,
+  findFirstMistakeTurnIdx,
   parseShowcaseBatchInput,
   simulateCapstonePvp,
 } from '../../game/capstone/capstoneEngine';
 import { CodeTerminal } from '../CodeTerminal';
-import { BattleLogPanel, PvpBattleLogPanel } from './BattleInspector';
+import { BattleLogPanel, BossStrategyCard, PvpBattleLogPanel } from './BattleInspector';
 import { CapstoneArenaCanvas } from './CapstoneArenaCanvas';
 import { CapstonePvpCanvas } from './CapstonePvpCanvas';
 
@@ -37,9 +44,12 @@ export interface ChallengesAndDebugViewProps {
   project: CapstoneProject;
   normalReport: CapstoneEvalReport;
   clearedMutators: BossMutatorId[];
+  earnedMedalIds: string[];
+  pvpWinsCount: number;
   solvedDebugIds: string[];
   onSolveDebug: (id: string) => void;
-  onJumpToArenaTier: (tierIdx: number) => void;
+  onJumpToArenaTier: (tierIdx: number, mutator?: BossMutatorId) => void;
+  onJumpToPvp: () => void;
   lang: Lang;
 }
 
@@ -47,9 +57,12 @@ export const ChallengesAndDebugView: React.FC<ChallengesAndDebugViewProps> = ({
   project,
   normalReport,
   clearedMutators,
+  earnedMedalIds,
+  pvpWinsCount,
   solvedDebugIds,
   onSolveDebug,
   onJumpToArenaTier,
+  onJumpToPvp,
   lang,
 }) => {
   const [subTab, setSubTab] = useState<'challenges' | 'debug'>('challenges');
@@ -60,14 +73,22 @@ export const ChallengesAndDebugView: React.FC<ChallengesAndDebugViewProps> = ({
   const [showHint, setShowHint] = useState(false);
   const [turnIdx, setTurnIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState<0.5 | 1 | 2>(1);
+  const [speed, setSpeed] = useState<0.5 | 1 | 2 | 4>(1);
   const [pulseKey, setPulseKey] = useState(0);
 
-  const turnDurationMs = speed === 0.5 ? 2100 : speed === 2 ? 680 : 1250;
+  const turnDurationMs =
+    speed === 0.5 ? 2100 : speed === 2 ? 680 : speed === 4 ? 260 : 1250;
 
   const challenges = useMemo(
-    () => evaluateCapstoneChallenges(project, normalReport, clearedMutators),
-    [project, normalReport, clearedMutators],
+    () =>
+      evaluateCapstoneChallenges(
+        project,
+        normalReport,
+        clearedMutators,
+        earnedMedalIds,
+        pvpWinsCount,
+      ),
+    [project, normalReport, clearedMutators, earnedMedalIds, pvpWinsCount],
   );
   const passedCount = challenges.filter((c) => c.passed).length;
 
@@ -130,8 +151,8 @@ export const ChallengesAndDebugView: React.FC<ChallengesAndDebugViewProps> = ({
           <Trophy size={14} />
           <span>
             {lang === 'zh-Hant'
-              ? `6 項特戰勳章 (${passedCount}/6)`
-              : `6 Special Medals (${passedCount}/6)`}
+              ? `8 項特戰勳章 (${passedCount}/8)`
+              : `8 Special Medals (${passedCount}/8)`}
           </span>
         </button>
         <button
@@ -159,11 +180,11 @@ export const ChallengesAndDebugView: React.FC<ChallengesAndDebugViewProps> = ({
             <div className="capstone-card-head">
               <span className="mono">
                 {lang === 'zh-Hant'
-                  ? 'CAPSTONE MEDALS // 全破 Boss 後的進階限制挑戰'
-                  : 'CAPSTONE MEDALS // CONSTRAINT CHALLENGES'}
+                  ? 'CAPSTONE MEDALS // 永久解鎖，切換戰術槽也不會消失'
+                  : 'CAPSTONE MEDALS // PERMANENT ACCOUNT BADGES'}
               </span>
               <span className="capstone-hint-tag mono">
-                {passedCount} / 6 {lang === 'zh-Hant' ? '已達成' : 'EARNED'}
+                {passedCount} / 8 {lang === 'zh-Hant' ? '已達成' : 'EARNED'}
               </span>
             </div>
 
@@ -176,13 +197,17 @@ export const ChallengesAndDebugView: React.FC<ChallengesAndDebugViewProps> = ({
                   <div className="capstone-ch-head">
                     <strong>{t(ch.title, lang)}</strong>
                     <span className={`capstone-result-badge mono ${ch.passed ? 'won' : 'lost'}`}>
-                      {ch.passed
+                      {ch.passedNow
                         ? lang === 'zh-Hant'
                           ? '✓ 已達成'
                           : '✓ PASSED'
-                        : lang === 'zh-Hant'
-                          ? '未完成'
-                          : 'LOCKED'}
+                        : ch.passed
+                          ? lang === 'zh-Hant'
+                            ? '✓ 已永久解鎖'
+                            : '✓ UNLOCKED'
+                          : lang === 'zh-Hant'
+                            ? '未完成'
+                            : 'LOCKED'}
                     </span>
                   </div>
                   <p>{t(ch.desc, lang)}</p>
@@ -193,10 +218,22 @@ export const ChallengesAndDebugView: React.FC<ChallengesAndDebugViewProps> = ({
                       className="capstone-pb-btn"
                       onClick={() => {
                         sound.click();
-                        onJumpToArenaTier(ch.targetTierIdx);
+                        if (ch.targetStep === 'pvp') {
+                          onJumpToPvp();
+                        } else {
+                          onJumpToArenaTier(ch.targetTierIdx, ch.targetMutator);
+                        }
                       }}
                     >
-                      <span>{lang === 'zh-Hant' ? '前往實戰' : 'Go Arena'}</span>
+                      <span>
+                        {ch.targetStep === 'pvp'
+                          ? lang === 'zh-Hant'
+                            ? '前往 1v1 擂台'
+                            : 'Go 1v1 Arena'
+                          : lang === 'zh-Hant'
+                            ? '前往實戰'
+                            : 'Go Arena'}
+                      </span>
                       <ArrowRight size={13} />
                     </button>
                   </div>
@@ -239,6 +276,7 @@ export const ChallengesAndDebugView: React.FC<ChallengesAndDebugViewProps> = ({
               pulseKey={pulseKey}
               turnDurationMs={turnDurationMs}
               playing={playing}
+              mutator={activeCase.mutator ?? 'none'}
               lang={lang}
             />
 
@@ -295,7 +333,7 @@ export const ChallengesAndDebugView: React.FC<ChallengesAndDebugViewProps> = ({
                 className="capstone-pb-btn capstone-speed-btn mono"
                 onClick={() => {
                   sound.click();
-                  setSpeed((s) => (s === 1 ? 2 : s === 2 ? 0.5 : 1));
+                  setSpeed((s) => (s === 1 ? 2 : s === 2 ? 4 : s === 4 ? 0.5 : 1));
                 }}
               >
                 {speed}x
@@ -328,6 +366,21 @@ export const ChallengesAndDebugView: React.FC<ChallengesAndDebugViewProps> = ({
                 setPulseKey((k) => k + 1);
               }}
               lang={lang}
+            />
+
+            <BossStrategyCard
+              boss={activeBoss}
+              activeResult={debugEval.result}
+              currentTurn={currentLog?.turn ?? 1}
+              onSelectTurn={(idx) => {
+                sound.click();
+                setPlaying(false);
+                setTurnIdx(idx);
+                setPulseKey((k) => k + 1);
+              }}
+              mutator={activeCase.mutator ?? 'none'}
+              lang={lang}
+              compact
             />
           </div>
 
@@ -370,6 +423,19 @@ export const ChallengesAndDebugView: React.FC<ChallengesAndDebugViewProps> = ({
                 >
                   <RotateCcw size={13} />
                   <span>{lang === 'zh-Hant' ? '重設壞掉程式碼' : 'Reset Buggy Code'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="tac-btn ghost"
+                  onClick={() => {
+                    sound.click();
+                    setPlaying(false);
+                    setTurnIdx(findFirstMistakeTurnIdx(debugEval.result));
+                    setPulseKey((k) => k + 1);
+                  }}
+                >
+                  <Crosshair size={13} />
+                  <span>{lang === 'zh-Hant' ? '🎯 跳到翻車點' : '🎯 Jump to Mistake'}</span>
                 </button>
                 <button
                   type="button"
@@ -419,36 +485,105 @@ export const ChallengesAndDebugView: React.FC<ChallengesAndDebugViewProps> = ({
 
 export interface PvpDuelViewProps {
   project: CapstoneProject;
+  onChangeCode: (nextCode: string) => void;
+  starterCode: string;
+  loadoutBar?: React.ReactNode;
+  initialRival?: CapstoneProject | null;
+  onBeatRivals?: (beatenNames: string[]) => void;
   onBackToCode: () => void;
   lang: Lang;
 }
 
 export const PvpDuelView: React.FC<PvpDuelViewProps> = ({
   project,
+  onChangeCode,
+  starterCode,
+  loadoutBar,
+  initialRival,
+  onBeatRivals,
   onBackToCode,
   lang,
 }) => {
   const rivals = useMemo(() => createCapstoneRivals(lang), [lang]);
-  const [selectedIdx, setSelectedIdx] = useState(0);
-  const [customRival, setCustomRival] = useState<CapstoneProject | null>(null);
+  const [classmates, setClassmates] = useState<CapstoneProject[]>([]);
+  const [customRival, setCustomRival] = useState<CapstoneProject | null>(initialRival ?? null);
+  const [selectedIdx, setSelectedIdx] = useState(() => (initialRival ? rivals.length : 0));
   const [urlInput, setUrlInput] = useState('');
   const [urlError, setUrlError] = useState<string | null>(null);
   const [turnIdx, setTurnIdx] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState<0.5 | 1 | 2 | 4>(1);
   const [pulseKey, setPulseKey] = useState(0);
+  const [showRivalCode, setShowRivalCode] = useState(false);
 
   const turnDurationMs = speed === 0.5 ? 2100 : speed === 2 ? 680 : speed === 4 ? 260 : 1250;
 
+  useEffect(() => {
+    let active = true;
+    fetchPublishedClassGallery().then((pub) => {
+      if (!active || pub.entries.length === 0) return;
+      setClassmates(pub.entries.map((e) => e.project));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!initialRival) return;
+    setCustomRival(initialRival);
+    setSelectedIdx(rivals.length + classmates.length);
+  }, [initialRival, rivals.length, classmates.length]);
+
+  const deferredCode = useDeferredValue(project.code);
+  const simProject = useMemo(
+    () => (deferredCode === project.code ? project : { ...project, code: deferredCode }),
+    [project, deferredCode],
+  );
+
+  // Live 5-Rival Gym Gauntlet evaluation
+  const rivalMatchups = useMemo(
+    () =>
+      rivals.map((r) => ({
+        rival: r,
+        result: simulateCapstonePvp(simProject, r),
+      })),
+    [rivals, simProject],
+  );
+  const beatenRivals = useMemo(
+    () => rivalMatchups.filter((m) => m.result.winner === 'left').map((m) => m.rival.mechName),
+    [rivalMatchups],
+  );
+  const lastReportedRef = useRef('');
+  useEffect(() => {
+    const sig = beatenRivals.join(',');
+    if (sig && sig !== lastReportedRef.current) {
+      lastReportedRef.current = sig;
+      onBeatRivals?.(beatenRivals);
+    }
+  }, [beatenRivals, onBeatRivals]);
+
   const opponents = useMemo(
-    () => (customRival ? [...rivals, customRival] : rivals),
-    [rivals, customRival],
+    () => [
+      ...rivals,
+      ...classmates,
+      ...(customRival ? [customRival] : []),
+    ],
+    [rivals, classmates, customRival],
   );
   const opponent = opponents[selectedIdx] ?? opponents[0];
 
   const duelResult = useMemo(
-    () => simulateCapstonePvp(project, opponent),
-    [project, opponent],
+    () => simulateCapstonePvp(simProject, opponent),
+    [simProject, opponent],
+  );
+  const opponentReport = useMemo(
+    () => evaluateCapstoneAllBosses(opponent.code, opponent.nodes),
+    [opponent.code, opponent.nodes],
+  );
+  const opponentStyle = useMemo(
+    () => classifyMechaStyle(opponent, opponentReport),
+    [opponent, opponentReport],
   );
   const currentLog =
     duelResult.logs[turnIdx] ?? duelResult.logs[duelResult.logs.length - 1] ?? null;
@@ -457,7 +592,11 @@ export const PvpDuelView: React.FC<PvpDuelViewProps> = ({
     setTurnIdx(0);
     setPlaying(true);
     setPulseKey((k) => k + 1);
-  }, [opponent.mechName, project.code]);
+  }, [opponent.mechName, simProject.code]);
+
+  useEffect(() => {
+    setShowRivalCode(false);
+  }, [opponent.mechName]);
 
   useEffect(() => {
     if (!playing) return;
@@ -489,7 +628,7 @@ export const PvpDuelView: React.FC<PvpDuelViewProps> = ({
     sound.breachSuccess();
     setUrlError(null);
     setCustomRival(decoded);
-    setSelectedIdx(rivals.length);
+    setSelectedIdx(rivals.length + classmates.length);
     setUrlInput('');
   };
 
@@ -500,32 +639,97 @@ export const PvpDuelView: React.FC<PvpDuelViewProps> = ({
           <span className="mono">
             <Swords size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
             {lang === 'zh-Hant'
-              ? '1V1 MECHA ARENA // 選擇 AI 對手或貼上同學 ?showcase= 網址開戰'
-              : '1V1 MECHA ARENA // CHALLENGE AI RIVALS OR CLASSMATES'}
+              ? `🥊 5 關 AI 道館制霸 (${beatenRivals.length}/5) // 挑戰 AI 或全班同學`
+              : `🥊 5-RIVAL AI GYM (${beatenRivals.length}/5) // CHALLENGE AI OR CLASSMATES`}
           </span>
           <button type="button" className="tac-btn ghost" onClick={onBackToCode}>
-            <span>{lang === 'zh-Hant' ? '← 回寫程式調校反制' : '← Tune Counter Strategy'}</span>
+            <span>{lang === 'zh-Hant' ? '← 前往 Boss 實戰' : '← Boss Arena'}</span>
           </button>
         </div>
 
-        <div className="capstone-rival-chips" role="tablist">
-          {opponents.map((opp, idx) => (
-            <button
-              key={`${opp.mechName}-${idx}`}
-              type="button"
-              role="tab"
-              aria-selected={selectedIdx === idx}
-              className={`capstone-case-btn ${selectedIdx === idx ? 'active' : ''}`}
-              onClick={() => {
-                sound.click();
-                setSelectedIdx(idx);
-              }}
-            >
-              <strong className="mono">{opp.mechName}</strong>
-              <span className="capstone-rival-author">{opp.author}</span>
-            </button>
-          ))}
+        {/* 5 AI Gym Rivals */}
+        <div className="capstone-rival-chips" role="tablist" aria-label="AI Gym Rivals">
+          {rivalMatchups.map(({ rival, result }, idx) => {
+            const verdict =
+              result.winner === 'left'
+                ? 'win'
+                : result.winner === 'right'
+                  ? 'loss'
+                  : 'draw';
+            return (
+              <button
+                key={`${rival.mechName}-${idx}`}
+                type="button"
+                role="tab"
+                aria-selected={selectedIdx === idx}
+                className={`capstone-case-btn capstone-gym-chip ${selectedIdx === idx ? 'active' : ''} ${verdict}`}
+                onClick={() => {
+                  sound.click();
+                  setSelectedIdx(idx);
+                }}
+              >
+                <div className="capstone-gym-top">
+                  <strong className="mono">{rival.mechName}</strong>
+                  <span className={`capstone-gym-pill mono ${verdict}`}>
+                    {verdict === 'win'
+                      ? lang === 'zh-Hant'
+                        ? `勝 ${result.turnsUsed}T`
+                        : `W ${result.turnsUsed}T`
+                      : verdict === 'loss'
+                        ? lang === 'zh-Hant'
+                          ? `敗 ${result.turnsUsed}T`
+                          : `L ${result.turnsUsed}T`
+                        : lang === 'zh-Hant'
+                          ? `平 ${result.turnsUsed}T`
+                          : `D ${result.turnsUsed}T`}
+                  </span>
+                </div>
+                <span className="capstone-rival-author">{rival.author}</span>
+              </button>
+            );
+          })}
         </div>
+
+        {/* Published Classmates (when available) + Custom Rival */}
+        {(classmates.length > 0 || customRival) && (
+          <div className="capstone-classmates-row">
+            <span className="mono capstone-sublabel">
+              {lang === 'zh-Hant' ? '🎓 班級公開名單 / 自訂對手：' : '🎓 Classmates / Custom:'}
+            </span>
+            <div className="capstone-rival-chips">
+              {classmates.map((cm, cIdx) => {
+                const idx = rivals.length + cIdx;
+                return (
+                  <button
+                    key={`${cm.mechName}-cm-${cIdx}`}
+                    type="button"
+                    className={`capstone-case-btn ${selectedIdx === idx ? 'active' : ''}`}
+                    onClick={() => {
+                      sound.click();
+                      setSelectedIdx(idx);
+                    }}
+                  >
+                    <strong className="mono">{cm.mechName}</strong>
+                    <span className="capstone-rival-author">{cm.author}</span>
+                  </button>
+                );
+              })}
+              {customRival && (
+                <button
+                  type="button"
+                  className={`capstone-case-btn ${selectedIdx === rivals.length + classmates.length ? 'active' : ''}`}
+                  onClick={() => {
+                    sound.click();
+                    setSelectedIdx(rivals.length + classmates.length);
+                  }}
+                >
+                  <strong className="mono">{customRival.mechName}</strong>
+                  <span className="capstone-rival-author">{customRival.author}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         <div className="capstone-url-row">
           <input
@@ -547,106 +751,211 @@ export const PvpDuelView: React.FC<PvpDuelViewProps> = ({
         {urlError && <div className="deck-feedback danger">{urlError}</div>}
       </div>
 
-      <section className="capstone-card">
-        <CapstonePvpCanvas
-          left={project}
-          right={opponent}
-          turnLog={currentLog}
-          winner={duelResult.winner}
-          isFinalTurn={turnIdx >= duelResult.logs.length - 1}
-          pulseKey={pulseKey}
-          turnDurationMs={turnDurationMs}
-          playing={playing}
-          lang={lang}
-        />
+      <div className="capstone-pvp-workspace">
+        {/* Left Column: Arena Canvas + Playback + Battle Log */}
+        <section className="capstone-left-pane">
+          <div className="capstone-card">
+            <CapstonePvpCanvas
+              left={simProject}
+              right={opponent}
+              turnLog={currentLog}
+              winner={duelResult.winner}
+              isFinalTurn={turnIdx >= duelResult.logs.length - 1}
+              pulseKey={pulseKey}
+              turnDurationMs={turnDurationMs}
+              playing={playing}
+              lang={lang}
+            />
 
-        <div className="capstone-playback-bar">
-          <button
-            type="button"
-            className="capstone-pb-btn"
-            disabled={turnIdx <= 0}
-            onClick={() => {
-              setPlaying(false);
-              setTurnIdx((i) => Math.max(0, i - 1));
-              setPulseKey((k) => k + 1);
-            }}
-          >
-            <ChevronLeft size={15} />
-          </button>
-          <button
-            type="button"
-            className="capstone-pb-btn primary"
-            onClick={() => {
-              if (playing) setPlaying(false);
-              else {
-                if (turnIdx >= duelResult.logs.length - 1) setTurnIdx(0);
-                setPlaying(true);
+            <div className="capstone-playback-bar">
+              <button
+                type="button"
+                className="capstone-pb-btn"
+                disabled={turnIdx <= 0}
+                onClick={() => {
+                  setPlaying(false);
+                  setTurnIdx((i) => Math.max(0, i - 1));
+                  setPulseKey((k) => k + 1);
+                }}
+              >
+                <ChevronLeft size={15} />
+              </button>
+              <button
+                type="button"
+                className="capstone-pb-btn primary"
+                onClick={() => {
+                  if (playing) setPlaying(false);
+                  else {
+                    if (turnIdx >= duelResult.logs.length - 1) setTurnIdx(0);
+                    setPlaying(true);
+                    setPulseKey((k) => k + 1);
+                  }
+                }}
+              >
+                {playing ? <Pause size={14} /> : <Play size={14} />}
+                <span>
+                  {playing
+                    ? lang === 'zh-Hant'
+                      ? '暫停'
+                      : 'Pause'
+                    : lang === 'zh-Hant'
+                      ? '播放 1v1 對決'
+                      : 'Play 1v1'}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="capstone-pb-btn"
+                disabled={turnIdx >= duelResult.logs.length - 1}
+                onClick={() => {
+                  setPlaying(false);
+                  setTurnIdx((i) => Math.min(duelResult.logs.length - 1, i + 1));
+                  setPulseKey((k) => k + 1);
+                }}
+              >
+                <ChevronRight size={15} />
+              </button>
+              <button
+                type="button"
+                className="capstone-pb-btn capstone-speed-btn mono"
+                onClick={() => {
+                  sound.click();
+                  setSpeed((s) => (s === 1 ? 2 : s === 2 ? 4 : s === 4 ? 0.5 : 1));
+                }}
+              >
+                {speed}x
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={Math.max(0, duelResult.logs.length - 1)}
+                value={turnIdx}
+                onChange={(e) => {
+                  setPlaying(false);
+                  setTurnIdx(Number(e.target.value));
+                  setPulseKey((k) => k + 1);
+                }}
+                aria-label="PvP turn scrubber"
+              />
+              <span className="mono capstone-turn-readout">
+                T{currentLog?.turn ?? 0}/{duelResult.logs.length}
+              </span>
+            </div>
+
+            <PvpBattleLogPanel
+              result={duelResult}
+              turnIdx={turnIdx}
+              onSelectTurn={(idx) => {
+                sound.click();
+                setPlaying(false);
+                setTurnIdx(idx);
                 setPulseKey((k) => k + 1);
-              }
-            }}
-          >
-            {playing ? <Pause size={14} /> : <Play size={14} />}
-            <span>
-              {playing
-                ? lang === 'zh-Hant'
-                  ? '暫停'
-                  : 'Pause'
-                : lang === 'zh-Hant'
-                  ? '播放 1v1 對決'
-                  : 'Play 1v1'}
-            </span>
-          </button>
-          <button
-            type="button"
-            className="capstone-pb-btn"
-            disabled={turnIdx >= duelResult.logs.length - 1}
-            onClick={() => {
-              setPlaying(false);
-              setTurnIdx((i) => Math.min(duelResult.logs.length - 1, i + 1));
-              setPulseKey((k) => k + 1);
-            }}
-          >
-            <ChevronRight size={15} />
-          </button>
-          <button
-            type="button"
-            className="capstone-pb-btn capstone-speed-btn mono"
-            onClick={() => {
-              sound.click();
-              setSpeed((s) => (s === 1 ? 2 : s === 2 ? 4 : s === 4 ? 0.5 : 1));
-            }}
-          >
-            {speed}x
-          </button>
-          <input
-            type="range"
-            min={0}
-            max={Math.max(0, duelResult.logs.length - 1)}
-            value={turnIdx}
-            onChange={(e) => {
-              setPlaying(false);
-              setTurnIdx(Number(e.target.value));
-              setPulseKey((k) => k + 1);
-            }}
-            aria-label="PvP turn scrubber"
-          />
-          <span className="mono capstone-turn-readout">
-            T{currentLog?.turn ?? 0}/{duelResult.logs.length}
-          </span>
-        </div>
+              }}
+              lang={lang}
+            />
+          </div>
+        </section>
 
-        <PvpBattleLogPanel
-          result={duelResult}
-          turnIdx={turnIdx}
-          onSelectTurn={(idx) => {
-            sound.click();
-            setPlaying(false);
-            setTurnIdx(idx);
-            setPulseKey((k) => k + 1);
-          }}
-          lang={lang}
-        />
-      </section>
+        {/* Right Column: Opponent Scout Card + Live Counter CodeTerminal */}
+        <section className="capstone-right-pane">
+          <div className="capstone-card capstone-scout-card">
+            <div className="capstone-card-head">
+              <div>
+                <span className="mono" style={{ color: '#f0f6ff', fontWeight: 700 }}>
+                  {opponent.mechName}
+                </span>
+                <span className="capstone-scout-sub">{opponent.author}</span>
+              </div>
+              <span
+                className={`capstone-result-badge mono ${
+                  duelResult.winner === 'left'
+                    ? 'won'
+                    : duelResult.winner === 'right'
+                      ? 'lost'
+                      : ''
+                }`}
+              >
+                {duelResult.winner === 'left'
+                  ? lang === 'zh-Hant'
+                    ? `我方勝 (${duelResult.turnsUsed}T)`
+                    : `YOU WIN (${duelResult.turnsUsed}T)`
+                  : duelResult.winner === 'right'
+                    ? lang === 'zh-Hant'
+                      ? `對手勝 (${duelResult.turnsUsed}T)`
+                      : `RIVAL WINS (${duelResult.turnsUsed}T)`
+                    : lang === 'zh-Hant'
+                      ? `平手 (${duelResult.turnsUsed}T)`
+                      : `DRAW (${duelResult.turnsUsed}T)`}
+              </span>
+            </div>
+
+            <div className="capstone-scout-badges">
+              <span className="sg-style-badge mono">{t(opponentStyle.badge, lang)}</span>
+              <span className="capstone-hint-tag mono">
+                BOSS {opponentReport.rank} · {opponentReport.totalScore} PTS
+              </span>
+            </div>
+
+            {opponent.pitch && <p className="capstone-debug-text">{opponent.pitch}</p>}
+
+            <div className="capstone-debug-actions">
+              <button
+                type="button"
+                className="tac-btn ghost"
+                onClick={() => {
+                  sound.click();
+                  setShowRivalCode((s) => !s);
+                }}
+              >
+                {showRivalCode ? <EyeOff size={13} /> : <Eye size={13} />}
+                <span>
+                  {showRivalCode
+                    ? lang === 'zh-Hant'
+                      ? '隱藏對手程式碼'
+                      : 'Hide Rival Java'
+                    : lang === 'zh-Hant'
+                      ? '🔍 檢視對手 Java 邏輯'
+                      : '🔍 Inspect Rival Java'}
+                </span>
+              </button>
+            </div>
+
+            {showRivalCode && (
+              <CodeTerminal
+                value={opponent.code}
+                readOnly
+                lang={lang}
+                onChange={() => {}}
+              />
+            )}
+          </div>
+
+          {loadoutBar}
+
+          <div className="capstone-card">
+            <div className="capstone-card-head">
+              <span className="mono">
+                {lang === 'zh-Hant'
+                  ? '即時改寫 1v1 反制程式（左側戰局與 5 道館同步重算）'
+                  : 'LIVE 1V1 COUNTER EDITOR'}
+              </span>
+            </div>
+            <CodeTerminal
+              value={project.code}
+              starterCode={starterCode}
+              lang={lang}
+              onChange={onChangeCode}
+            />
+            {duelResult.leftError && (
+              <div className="deck-feedback danger" style={{ marginTop: 8 }}>
+                <span>
+                  Line {duelResult.leftError.line}: {duelResult.leftError.message}
+                </span>
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
     </main>
   );
 };

@@ -32,6 +32,7 @@ export interface CapstoneProject {
   defaultAction: CapstoneMove;
   code: string;
   updatedAt: number;
+  medals?: string[];
 }
 
 export interface BossTierSpec {
@@ -95,12 +96,27 @@ export interface CapstoneEvalReport {
 
 export const CAPSTONE_STORAGE_KEY = 'neo-grid-capstone-v2';
 export const CAPSTONE_PROGRESS_KEY = 'neo-grid-capstone-progress-v1';
+export const CAPSTONE_LOADOUTS_KEY = 'neo-grid-capstone-loadouts-v1';
+
+export type CapstoneLoadoutSlotId = 'main' | 'trial' | 'pvp';
+
+export interface CapstoneLoadoutSlot {
+  code: string;
+  nodes: FlowRuleNode[];
+  defaultAction: CapstoneMove;
+  savedAt: number;
+}
+
+export interface CapstoneLoadoutState {
+  activeSlot: CapstoneLoadoutSlotId;
+  slots: Record<CapstoneLoadoutSlotId, CapstoneLoadoutSlot>;
+}
 
 export const CAPSTONE_PLAYER_MAX_HP = 100;
 export const CAPSTONE_PLAYER_MAX_ENERGY = 100;
 export const CAPSTONE_PLAYER_START_ENERGY = 30;
 
-export type BossMutatorId = 'none' | 'rapid' | 'siphon' | 'mirror';
+export type BossMutatorId = 'none' | 'rapid' | 'siphon' | 'mirror' | 'regen';
 
 export interface BossMutatorSpec {
   id: BossMutatorId;
@@ -149,6 +165,16 @@ export const CAPSTONE_MUTATORS: BossMutatorSpec[] = [
     desc: {
       en: 'On odd turns (turn % 2 == 1), 30% of your attack damage reflects back to you!',
       zh: '單數回合（turn % 2 == 1）反彈你 30% 攻擊傷害，逼你抓偶數回合再開大招！',
+    },
+  },
+  {
+    id: 'regen',
+    name: { en: 'Armor Regeneration', zh: '裝甲再生突變' },
+    badge: { en: '🧬 Armor Regen', zh: '🧬 裝甲再生' },
+    ruleCode: 'if (playerDmg < 30) bossHp += 5',
+    desc: {
+      en: 'Boss repairs +5 HP at turn end unless hit by OVERDRIVE (>=30 DMG Armor Break)!',
+      zh: '每回合結束若未受到 OVERDRIVE 重擊（>=30 傷破甲），Boss 自動回復 +5 HP！',
     },
   },
 ];
@@ -549,6 +575,20 @@ export function simulateCapstoneBoss(
         noteEn += ` | Siphon -${drain} EN`;
         noteZh += `｜能源汲取 -${drain} EN`;
       }
+
+      if (mutator === 'regen') {
+        if (playerDmg < 30) {
+          const regenAmt = Math.min(5, boss.maxHp - bossHp);
+          if (regenAmt > 0) {
+            bossHp += regenAmt;
+            noteEn += ` | Regen +${regenAmt} HP`;
+            noteZh += `｜裝甲再生 +${regenAmt} HP`;
+          }
+        } else {
+          noteEn += ' | Armor Break (No Regen)';
+          noteZh += '｜超載破甲（阻斷再生）';
+        }
+      }
     }
 
     logs.push({
@@ -713,6 +753,7 @@ interface CompactProjectV1 {
   ac: CapstoneAccent;
   d: CapstoneMove;
   c: string;
+  bd?: string[];
   n: Array<{
     id: string;
     l: string;
@@ -755,6 +796,7 @@ export function encodeShowcasePayload(project: CapstoneProject): string {
     ac: project.accent,
     d: project.defaultAction,
     c: project.code,
+    ...(project.medals && project.medals.length > 0 ? { bd: project.medals.slice(0, 12) } : {}),
     n: project.nodes.slice(0, 6).map((node) => ({
       id: node.id,
       l: node.label.slice(0, 48),
@@ -833,6 +875,9 @@ export function decodeShowcasePayload(encoded: string): CapstoneProject | null {
       defaultAction,
       code: parsed.c,
       updatedAt: Date.now(),
+      ...(Array.isArray(parsed.bd)
+        ? { medals: parsed.bd.filter((x): x is string => typeof x === 'string') }
+        : {}),
     };
   } catch {
     return null;
@@ -882,6 +927,67 @@ export function saveCapstoneProject(project: CapstoneProject): void {
   if (typeof localStorage === 'undefined') return;
   try {
     localStorage.setItem(CAPSTONE_STORAGE_KEY, JSON.stringify(project));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function makeSlotFromProject(p: CapstoneProject): CapstoneLoadoutSlot {
+  return {
+    code: p.code,
+    nodes: p.nodes,
+    defaultAction: p.defaultAction,
+    savedAt: p.updatedAt || Date.now(),
+  };
+}
+
+export function loadCapstoneLoadouts(fallbackProject: CapstoneProject): CapstoneLoadoutState {
+  const baseSlot = makeSlotFromProject(fallbackProject);
+  const defaultState: CapstoneLoadoutState = {
+    activeSlot: 'main',
+    slots: {
+      main: baseSlot,
+      trial: { ...baseSlot },
+      pvp: { ...baseSlot },
+    },
+  };
+  if (typeof localStorage === 'undefined') return defaultState;
+  try {
+    const raw = localStorage.getItem(CAPSTONE_LOADOUTS_KEY);
+    if (!raw) return defaultState;
+    const parsed = JSON.parse(raw) as Partial<CapstoneLoadoutState>;
+    const activeSlot: CapstoneLoadoutSlotId =
+      parsed.activeSlot === 'trial' || parsed.activeSlot === 'pvp' ? parsed.activeSlot : 'main';
+    const slots = parsed.slots ?? ({} as Record<CapstoneLoadoutSlotId, CapstoneLoadoutSlot>);
+    const normalizeSlot = (s: Partial<CapstoneLoadoutSlot> | undefined): CapstoneLoadoutSlot =>
+      s && typeof s.code === 'string' && Array.isArray(s.nodes)
+        ? {
+            code: s.code,
+            nodes: s.nodes,
+            defaultAction: VALID_MOVES.has(String(s.defaultAction))
+              ? (s.defaultAction as CapstoneMove)
+              : fallbackProject.defaultAction,
+            savedAt: typeof s.savedAt === 'number' ? s.savedAt : Date.now(),
+          }
+        : { ...baseSlot };
+
+    return {
+      activeSlot,
+      slots: {
+        main: normalizeSlot(slots.main),
+        trial: normalizeSlot(slots.trial),
+        pvp: normalizeSlot(slots.pvp),
+      },
+    };
+  } catch {
+    return defaultState;
+  }
+}
+
+export function saveCapstoneLoadouts(state: CapstoneLoadoutState): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(CAPSTONE_LOADOUTS_KEY, JSON.stringify(state));
   } catch {
     // Ignore storage quota errors
   }
@@ -1260,19 +1366,24 @@ export interface CapstoneChallengeResult {
   title: BiText;
   desc: BiText;
   passed: boolean;
+  passedNow: boolean;
   progress: BiText;
   targetTierIdx: number;
+  targetStep?: 'arena' | 'pvp';
+  targetMutator?: BossMutatorId;
 }
+
+const CHALLENGE_MUTATORS: BossMutatorId[] = ['rapid', 'siphon', 'mirror', 'regen'];
 
 export function evaluateCapstoneChallenges(
   project: CapstoneProject,
   normalReport: CapstoneEvalReport,
   clearedMutators: BossMutatorId[] = [],
+  earnedMedalIds: string[] = [],
+  pvpWinsCount = 0,
 ): CapstoneChallengeResult[] {
   const [t1, t2, t3] = normalReport.results;
-  const t2Charges = t2
-    ? t2.logs.filter((l) => l.move === 'CHARGE').length
-    : 0;
+  const t2Charges = t2 ? t2.logs.filter((l) => l.move === 'CHARGE').length : 0;
   const faultOps = normalReport.results.reduce(
     (sum, r) =>
       sum +
@@ -1285,95 +1396,155 @@ export function evaluateCapstoneChallenges(
     0,
   );
   const ifCount = (project.code.match(/\bif\s*\(/g) ?? []).length;
-  const liveMutatorCleared =
-    clearedMutators.length > 0 ||
-    (['rapid', 'siphon', 'mirror'] as BossMutatorId[]).some(
-      (m) =>
-        simulateCapstoneBoss(project.code, CAPSTONE_BOSSES[1], project.nodes, m).won ||
-        simulateCapstoneBoss(project.code, CAPSTONE_BOSSES[2], project.nodes, m).won,
-    );
+
+  const clearedSet = new Set<BossMutatorId>(clearedMutators.filter((m) => m !== 'none'));
+  for (const m of CHALLENGE_MUTATORS) {
+    if (
+      !clearedSet.has(m) &&
+      (simulateCapstoneBoss(project.code, CAPSTONE_BOSSES[1], project.nodes, m).won ||
+        simulateCapstoneBoss(project.code, CAPSTONE_BOSSES[2], project.nodes, m).won)
+    ) {
+      clearedSet.add(m);
+    }
+  }
+  const firstUnclearedMutator = CHALLENGE_MUTATORS.find((m) => !clearedSet.has(m)) ?? 'rapid';
+  const earnedSet = new Set(earnedMedalIds);
+
+  const mkMedal = (
+    id: string,
+    title: BiText,
+    desc: BiText,
+    passedNow: boolean,
+    progress: BiText,
+    targetTierIdx: number,
+    targetStep: 'arena' | 'pvp' = 'arena',
+    targetMutator?: BossMutatorId,
+  ): CapstoneChallengeResult => ({
+    id,
+    title,
+    desc,
+    passedNow,
+    passed: passedNow || earnedSet.has(id),
+    progress,
+    targetTierIdx,
+    targetStep,
+    targetMutator,
+  });
 
   return [
-    {
-      id: 'speedrun',
-      title: { en: 'Lightning Blitz', zh: '⚡ 7 回合速通哨兵' },
-      desc: {
+    mkMedal(
+      'speedrun',
+      { en: 'Lightning Blitz', zh: '⚡ 7 回合速通哨兵' },
+      {
         en: 'Clear Tier 1 DRONE-01 in 7 turns or fewer.',
         zh: '在 7 回合（含）內擊破第 1 關訓練哨兵，展現爆發火力配比。',
       },
-      passed: Boolean(t1?.won && t1.turnsUsed <= 7),
-      progress: t1?.won
+      Boolean(t1?.won && t1.turnsUsed <= 7),
+      t1?.won
         ? { en: `Cleared in ${t1.turnsUsed}T (goal <=7T)`, zh: `目前 ${t1.turnsUsed} 回合過關（目標 <=7）` }
         : { en: 'Not cleared yet', zh: '尚未擊破第 1 關' },
-      targetTierIdx: 0,
-    },
-    {
-      id: 'ironwall',
-      title: { en: 'Titanium Wall', zh: '🛡️ 70% 血線輾壓泰坦' },
-      desc: {
+      0,
+    ),
+    mkMedal(
+      'ironwall',
+      { en: 'Titanium Wall', zh: '🛡️ 70% 血線輾壓泰坦' },
+      {
         en: 'Clear Tier 2 PULSE TITAN while ending with >= 70 HP.',
         zh: '擊破第 2 關脈衝泰坦時，機甲剩餘血量 >= 70 HP。',
       },
-      passed: Boolean(t2?.won && t2.finalHp >= 70),
-      progress: t2?.won
+      Boolean(t2?.won && t2.finalHp >= 70),
+      t2?.won
         ? { en: `Ended at ${t2.finalHp} HP (goal >=70)`, zh: `通關剩餘 ${t2.finalHp} HP（目標 >=70）` }
         : { en: 'Not cleared yet', zh: '尚未擊破第 2 關' },
-      targetTierIdx: 1,
-    },
-    {
-      id: 'noheal',
-      title: { en: 'No-Repair Titan Kill', zh: '🚫 禁補血過第 2 關' },
-      desc: {
+      1,
+    ),
+    mkMedal(
+      'noheal',
+      { en: 'No-Repair Titan Kill', zh: '🚫 禁補血過第 2 關' },
+      {
         en: 'Defeat Tier 2 PULSE TITAN without calling CHARGE even once.',
         zh: '全程不使用 CHARGE 回血，純靠護盾與輸出擊破第 2 關泰坦。',
       },
-      passed: Boolean(t2?.won && t2Charges === 0),
-      progress: t2?.won
+      Boolean(t2?.won && t2Charges === 0),
+      t2?.won
         ? { en: `Used ${t2Charges} CHARGE(s)`, zh: `第 2 關使用 CHARGE ${t2Charges} 次` }
         : { en: 'Not cleared yet', zh: '尚未擊破第 2 關' },
-      targetTierIdx: 1,
-    },
-    {
-      id: 'zero-err',
-      title: { en: 'Zero-Fault Pilot', zh: '💎 全場零過熱零失誤' },
-      desc: {
+      1,
+    ),
+    mkMedal(
+      'zero-err',
+      { en: 'Zero-Fault Pilot', zh: '💎 全場零過熱零失誤' },
+      {
         en: 'Clear all 3 bosses with 0 OVERDRIVE overheats and 0 failed SHIELDs.',
         zh: '全破 3 關且全場 0 次能量不足過熱、0 次空盾失誤。',
       },
-      passed: normalReport.bossesCleared === 3 && faultOps === 0,
-      progress: {
+      normalReport.bossesCleared === 3 && faultOps === 0,
+      {
         en: `${normalReport.bossesCleared}/3 bosses · ${faultOps} mistake(s)`,
         zh: `${normalReport.bossesCleared}/3 關 · 失誤 ${faultOps} 次`,
       },
-      targetTierIdx: 2,
-    },
-    {
-      id: 'golf',
-      title: { en: '3-Branch Minimalist', zh: '✂️ 極簡 3 判斷全破' },
-      desc: {
+      2,
+    ),
+    mkMedal(
+      'golf',
+      { en: '3-Branch Minimalist', zh: '✂️ 極簡 3 判斷全破' },
+      {
         en: 'Defeat Tier 3 OVERLORD using <= 3 `if` statements in Java code.',
         zh: '只用最多 3 個 `if` 條件判斷就打穿第 3 關虛空主宰（考驗條件合併）！',
       },
-      passed: Boolean(t3?.won && ifCount <= 3),
-      progress: {
+      Boolean(t3?.won && ifCount <= 3),
+      {
         en: `${ifCount} if-branches · Overlord ${t3?.won ? 'WON' : 'LOST'}`,
         zh: `目前 ${ifCount} 個 if · 第 3 關${t3?.won ? '已過' : '未過'}`,
       },
-      targetTierIdx: 2,
-    },
-    {
-      id: 'mutator',
-      title: { en: 'Mutator Conqueror', zh: '☣️ 突變試煉通關者' },
-      desc: {
-        en: 'Defeat Tier 2 or Tier 3 with any Boss Mutator enabled (Rapid / Siphon / Mirror).',
-        zh: '開啟任一突變詞綴（高頻重砲／能源汲取／奇數反傷）擊破第 2 或第 3 關！',
+      2,
+    ),
+    mkMedal(
+      'mutator',
+      { en: 'Mutator Conqueror', zh: '☣️ 突變試煉通關者' },
+      {
+        en: 'Defeat Tier 2 or Tier 3 with any Boss Mutator enabled (Rapid / Siphon / Mirror / Regen).',
+        zh: '開啟任一突變詞綴（高頻／汲取／反傷／再生）擊破第 2 或第 3 關！',
       },
-      passed: liveMutatorCleared,
-      progress: liveMutatorCleared
-        ? { en: 'Mutator Trial Cleared!', zh: '已通過突變試煉！' }
-        : { en: 'Enable a mutator in Arena Step 2', zh: '前往「2 實戰 & 突變」開啟詞綴挑戰' },
-      targetTierIdx: 1,
-    },
+      clearedSet.size > 0,
+      clearedSet.size > 0
+        ? { en: `Cleared ${clearedSet.size}/4 mutators`, zh: `已突破 ${clearedSet.size}/4 種突變！` }
+        : { en: 'Enable a mutator in Step 2', zh: '前往「2 實戰 & 突變」開啟詞綴挑戰' },
+      1,
+      'arena',
+      'rapid',
+    ),
+    mkMedal(
+      'mutator-all',
+      { en: 'All-Mutator Master', zh: '👑 四重突變制霸者' },
+      {
+        en: 'Defeat Tier 2 or Tier 3 under all 4 mutators: Rapid, Siphon, Mirror, and Armor Regen.',
+        zh: '用同一套或專用特戰配置，制霸全部 4 種突變詞綴（高頻、汲取、反傷、再生）！',
+      },
+      clearedSet.size >= CHALLENGE_MUTATORS.length,
+      {
+        en: `${clearedSet.size}/4 mutators conquered`,
+        zh: `已制霸 ${clearedSet.size} / 4 項突變詞綴`,
+      },
+      1,
+      'arena',
+      firstUnclearedMutator,
+    ),
+    mkMedal(
+      'pvp-gym',
+      { en: '5-Rival Gym Champion', zh: '🥊 1v1 五關道館制霸' },
+      {
+        en: 'Tune your 1v1 counter-AI in Step 4 and defeat all 5 built-in AI gym rivals!',
+        zh: '在「4 1v1 擂台」調校反制邏輯，正面擊敗全部 5 位內建 AI 道館對手！',
+      },
+      pvpWinsCount >= 5,
+      {
+        en: `${Math.min(5, pvpWinsCount)}/5 AI rivals defeated`,
+        zh: `已擊敗 ${Math.min(5, pvpWinsCount)} / 5 位 AI 對手`,
+      },
+      0,
+      'pvp',
+    ),
   ];
 }
 
@@ -1385,6 +1556,7 @@ export interface CapstoneDebugCase {
   goal: BiText;
   hint: BiText;
   bossTierIdx: number;
+  mutator?: BossMutatorId;
   requireZeroOverheat?: boolean;
   buggyCode: string;
 }
@@ -1511,6 +1683,71 @@ export const CAPSTONE_DEBUG_CASES: CapstoneDebugCase[] = [
   return "STRIKE";
 }`,
   },
+  {
+    id: 'dbg-05',
+    num: 'BUG 05',
+    title: { en: 'Rapid Heavy Mis-Timing', zh: '高頻重砲對拍失誤' },
+    symptom: {
+      en: 'Under ⚡ Rapid Artillery (heavy cannon every 2 turns), SHIELD still activates on turn % 3 == 0 and eats 50 DMG on Turn 2 & 4!',
+      zh: '在「⚡ 高頻重砲」突變（每 2 回合轟重砲）下，程式還照抄 `turn % 3 == 0` 開盾，第 2、4 回合直接吃滿 50 傷慘敗！',
+    },
+    goal: {
+      en: 'Retune the modulo shield check so it blocks every 2-turn Rapid Artillery beam and defeats Tier 2 Titan.',
+      zh: '改寫餘數週期判斷，精準擋下每 2 回合重砲並擊破「高頻重砲」脈衝泰坦！',
+    },
+    hint: {
+      en: 'Look at `turn % 3 == 0`: Rapid Artillery fires when `turn % 2 == 0`. Change `3` to `2`!',
+      zh: '重砲週期已變成「偶數回合」了，把 `turn % 3 == 0` 改成 `turn % 2 == 0` 再跑一次看看！',
+    },
+    bossTierIdx: 1,
+    mutator: 'rapid',
+    buggyCode: `static String decideMove(int hp, int bossHp, int energy, int turn) {
+  if (bossHp <= 36 && energy >= 40) {
+    return "OVERDRIVE";
+  }
+  if (turn % 3 == 0 && energy >= 15) {
+    return "SHIELD";
+  }
+  if (energy >= 55) {
+    return "OVERDRIVE";
+  }
+  if (hp <= 55) {
+    return "CHARGE";
+  }
+  return "STRIKE";
+}`,
+  },
+  {
+    id: 'dbg-06',
+    num: 'BUG 06',
+    title: { en: 'Odd-Turn Mirror Self-KO', zh: '奇數反傷自爆陷阱' },
+    symptom: {
+      en: 'Under 🪞 Mirror Armor (reflects 30% on odd turns), this mech keeps firing OVERDRIVE on Turn 1, 3, 5 and reflects 11 DMG back onto itself!',
+      zh: '在「🪞 奇偶反傷」突變下，這台機甲專門挑單數回合轟大招，把自己反彈扣血打進殘血線！',
+    },
+    goal: {
+      en: 'Change the OVERDRIVE burst timing to even turns only (avoiding Mirror Armor) and defeat Tier 2 Titan.',
+      zh: '修正 OVERDRIVE 的奇偶時機判斷，只在偶數安全回合爆發並擊破第 2 關泰坦！',
+    },
+    hint: {
+      en: 'Look at line 5: `turn % 2 == 1` fires OVERDRIVE right into odd-turn reflection! Change `1` to `0`.',
+      zh: '第 5 行寫成 `turn % 2 == 1`（單數回合開大直接自爆）！把 `1` 改成 `0` 只在偶數回合安全爆發。',
+    },
+    bossTierIdx: 1,
+    mutator: 'mirror',
+    buggyCode: `static String decideMove(int hp, int bossHp, int energy, int turn) {
+  if (turn % 3 == 0 && energy >= 15) {
+    return "SHIELD";
+  }
+  if (turn % 2 == 1 && energy >= 40) {
+    return "OVERDRIVE";
+  }
+  if (hp <= 45) {
+    return "CHARGE";
+  }
+  return "STRIKE";
+}`,
+  },
 ];
 
 export function evaluateDebugCase(
@@ -1518,13 +1755,28 @@ export function evaluateDebugCase(
   code: string,
 ): { passed: boolean; result: CapstoneBossResult; overheats: number } {
   const boss = CAPSTONE_BOSSES[debugCase.bossTierIdx] ?? CAPSTONE_BOSSES[0];
-  const result = simulateCapstoneBoss(code, boss);
+  const result = simulateCapstoneBoss(code, boss, [], debugCase.mutator ?? 'none');
   const overheats = result.logs.filter(
     (l) => l.move === 'OVERDRIVE' && l.playerDmg <= 5,
   ).length;
   const passed =
     result.won && (!debugCase.requireZeroOverheat || overheats === 0);
   return { passed, result, overheats };
+}
+
+export function findFirstMistakeTurnIdx(result: CapstoneBossResult): number {
+  if (result.logs.length === 0) return 0;
+  for (let i = 0; i < result.logs.length; i++) {
+    const log = result.logs[i];
+    if (log.move === 'FAULT') return i;
+    if (log.move === 'OVERDRIVE' && log.playerDmg <= 5) return i;
+    if (log.heavyIncoming && !(log.move === 'SHIELD' && log.validMove && log.energyDelta < 0)) {
+      return i;
+    }
+    if (log.move === 'SHIELD' && log.energyDelta === 0) return i;
+    if (log.endHp <= 0) return i;
+  }
+  return Math.max(0, result.logs.length - 1);
 }
 
 // =============================================================================
@@ -1863,5 +2115,396 @@ export function createCapstoneRivals(lang: Lang = 'zh-Hant'): CapstoneProject[] 
         },
       ],
     ),
+    {
+      ...buildRival(
+        'MIRAGE-TURTLE',
+        lang === 'zh-Hant' ? 'Lv.4 AI 對手（高續航龜盾）' : 'Lv.4 AI Rival (Sustain Turtle)',
+        lang === 'zh-Hant'
+          ? '高血線防禦機器：hp <= 70 就狂回血、滿 60 才轟大招，專剋爆發不足的機甲！'
+          : 'High-sustain turtle: heals whenever HP <= 70, shields every 3 turns, bursts at >=60 EN.',
+        'cyan',
+        [
+          {
+            id: 'mt1',
+            label: lang === 'zh-Hant' ? '高血線拉滿續航' : 'Heal at <=70 HP',
+            primary: { variable: 'hp', op: '<=', value: 70 },
+            combinator: 'none',
+            action: 'CHARGE',
+          },
+          {
+            id: 'mt2',
+            label: lang === 'zh-Hant' ? '第 3 回合開盾保血' : 'Shield every 3 turns',
+            primary: { variable: 'turnMod3', op: '==', value: 0 },
+            combinator: '&&',
+            secondary: { variable: 'energy', op: '>=', value: 15 },
+            action: 'SHIELD',
+          },
+          {
+            id: 'mt3',
+            label: lang === 'zh-Hant' ? '存滿 60 能量重擊' : 'OVERDRIVE at 60 EN',
+            primary: { variable: 'energy', op: '>=', value: 60 },
+            combinator: 'none',
+            action: 'OVERDRIVE',
+          },
+        ],
+      ),
+    },
+    {
+      ...buildRival(
+        'APEX-PUNISHER',
+        lang === 'zh-Hant' ? 'Lv.5 宗師 AI（反制處決者）' : 'Lv.5 AI Master (Apex Punisher)',
+        lang === 'zh-Hant'
+          ? '針對 1v1 優化：36 血線直接斬殺、偶雙倍回合防盾反彈，逼出對戰專用改寫！'
+          : '1v1 specialist: executes at <=36 HP, shields turn % 4, bursts at 45 EN, heals at <=48 HP.',
+        'crimson',
+        [
+          {
+            id: 'ap1',
+            label: lang === 'zh-Hant' ? '殘血直接斬殺' : 'Execute <=36 HP',
+            primary: { variable: 'bossHp', op: '<=', value: 36 },
+            combinator: '&&',
+            secondary: { variable: 'energy', op: '>=', value: 40 },
+            action: 'OVERDRIVE',
+          },
+          {
+            id: 'ap2',
+            label: lang === 'zh-Hant' ? '4 回合節奏防盾' : 'Shield on turn % 4',
+            primary: { variable: 'turn', op: '==', value: 4 },
+            combinator: 'none',
+            action: 'SHIELD',
+          },
+          {
+            id: 'ap3',
+            label: lang === 'zh-Hant' ? '45 能量快攻壓迫' : 'Burst at 45 EN',
+            primary: { variable: 'energy', op: '>=', value: 45 },
+            combinator: 'none',
+            action: 'OVERDRIVE',
+          },
+          {
+            id: 'ap4',
+            label: lang === 'zh-Hant' ? '半血穩定回防' : 'Heal at <=48 HP',
+            primary: { variable: 'hp', op: '<=', value: 48 },
+            combinator: 'none',
+            action: 'CHARGE',
+          },
+        ],
+      ),
+      code: `static String decideMove(int hp, int bossHp, int energy, int turn) {
+  if (bossHp <= 36 && energy >= 40) {
+    return "OVERDRIVE";
+  }
+  if (turn % 4 == 0 && energy >= 15) {
+    return "SHIELD";
+  }
+  if (energy >= 45) {
+    return "OVERDRIVE";
+  }
+  if (hp <= 48) {
+    return "CHARGE";
+  }
+  return "STRIKE";
+}`,
+    },
   ];
+}
+
+// =============================================================================
+// Week 3 Classroom Additions: Playstyle Classifier & Round-Robin / Knockout
+// =============================================================================
+
+export interface MechaStyleTag {
+  id: 'shield' | 'burst' | 'sustain' | 'balanced';
+  badge: BiText;
+  summary: BiText;
+}
+
+export function classifyMechaStyle(
+  _project: CapstoneProject,
+  report: CapstoneEvalReport,
+): MechaStyleTag {
+  let shields = 0;
+  let overdrives = 0;
+  let charges = 0;
+  let total = 0;
+
+  for (const res of report.results) {
+    for (const log of res.logs) {
+      total++;
+      if (log.move === 'SHIELD' && log.validMove) shields++;
+      else if (log.move === 'OVERDRIVE' && log.playerDmg >= 20) overdrives++;
+      else if (log.move === 'CHARGE') charges++;
+    }
+  }
+
+  const denom = Math.max(1, total);
+  if (shields / denom >= 0.24) {
+    return {
+      id: 'shield',
+      badge: { en: '🛡️ Iron Bastion', zh: '🛡️ 鐵壁盾反流' },
+      summary: { en: 'Heavy shield timing & counter DMG', zh: '高比例舉盾擋重砲＋反彈壓迫' },
+    };
+  }
+  if (overdrives / denom >= 0.28) {
+    return {
+      id: 'burst',
+      badge: { en: '⚡ Hyper Burst', zh: '⚡ 極速爆發流' },
+      summary: { en: 'Frequent OVERDRIVE aggression', zh: '高頻超載大招搶攻壓血線' },
+    };
+  }
+  if (charges / denom >= 0.26) {
+    return {
+      id: 'sustain',
+      badge: { en: '💚 Endurance Core', zh: '💚 續航反打流' },
+      summary: { en: 'High CHARGE uptime & outlasting', zh: '密集充能回血拖垮敵方能量' },
+    };
+  }
+  return {
+    id: 'balanced',
+    badge: { en: '⚔️ Tactical All-Round', zh: '⚔️ 均衡戰術流' },
+    summary: { en: 'Balanced attack, shield & sustain mix', zh: '攻防回血配比均衡的全能配置' },
+  };
+}
+
+export interface RoundRobinStanding {
+  entryId: string;
+  mechName: string;
+  author: string;
+  wins: number;
+  draws: number;
+  losses: number;
+  points: number;
+  totalDmg: number;
+  matches: number;
+  avgTurns: number;
+}
+
+export interface RoundRobinMatchCell {
+  leftId: string;
+  rightId: string;
+  outcome: 'left' | 'right' | 'draw';
+  turnsUsed: number;
+  leftHp: number;
+  rightHp: number;
+}
+
+export interface ClassRoundRobinResult {
+  standings: RoundRobinStanding[];
+  cells: Record<string, RoundRobinMatchCell>;
+}
+
+export function runClassRoundRobin(entries: TeacherGalleryEntry[]): ClassRoundRobinResult {
+  const stats = new Map<string, RoundRobinStanding & { turnsSum: number }>();
+  for (const e of entries) {
+    stats.set(e.id, {
+      entryId: e.id,
+      mechName: e.project.mechName,
+      author: e.project.author,
+      wins: 0,
+      draws: 0,
+      losses: 0,
+      points: 0,
+      totalDmg: 0,
+      matches: 0,
+      avgTurns: 0,
+      turnsSum: 0,
+    });
+  }
+
+  const cells: Record<string, RoundRobinMatchCell> = {};
+
+  for (let i = 0; i < entries.length; i++) {
+    for (let j = i + 1; j < entries.length; j++) {
+      const a = entries[i];
+      const b = entries[j];
+      const res = simulateCapstonePvp(a.project, b.project);
+      const stA = stats.get(a.id)!;
+      const stB = stats.get(b.id)!;
+      stA.matches++;
+      stB.matches++;
+      stA.turnsSum += res.turnsUsed;
+      stB.turnsSum += res.turnsUsed;
+      stA.totalDmg += res.leftTotalDmg;
+      stB.totalDmg += res.rightTotalDmg;
+
+      if (res.winner === 'left') {
+        stA.wins++;
+        stA.points += 3;
+        stB.losses++;
+      } else if (res.winner === 'right') {
+        stB.wins++;
+        stB.points += 3;
+        stA.losses++;
+      } else {
+        stA.draws++;
+        stB.draws++;
+        stA.points += 1;
+        stB.points += 1;
+      }
+
+      cells[`${a.id}__${b.id}`] = {
+        leftId: a.id,
+        rightId: b.id,
+        outcome: res.winner,
+        turnsUsed: res.turnsUsed,
+        leftHp: res.leftFinalHp,
+        rightHp: res.rightFinalHp,
+      };
+      cells[`${b.id}__${a.id}`] = {
+        leftId: b.id,
+        rightId: a.id,
+        outcome: res.winner === 'left' ? 'right' : res.winner === 'right' ? 'left' : 'draw',
+        turnsUsed: res.turnsUsed,
+        leftHp: res.rightFinalHp,
+        rightHp: res.leftFinalHp,
+      };
+    }
+  }
+
+  const standings: RoundRobinStanding[] = Array.from(stats.values()).map(({ turnsSum, ...s }) => ({
+    ...s,
+    avgTurns: s.matches > 0 ? Math.round(turnsSum / s.matches) : 0,
+  }));
+
+  standings.sort((a, b) => {
+    if (b.points !== a.points) return b.points - a.points;
+    if (b.wins !== a.wins) return b.wins - a.wins;
+    return b.totalDmg - a.totalDmg;
+  });
+
+  return { standings, cells };
+}
+
+export interface KnockoutMatch {
+  id: string;
+  roundIdx: number;
+  matchIdx: number;
+  leftId: string | null;
+  rightId: string | null;
+  winnerId: string | null;
+  status: 'pending' | 'ready' | 'done';
+  summary?: string;
+}
+
+export interface KnockoutBracket {
+  size: number;
+  rounds: KnockoutMatch[][];
+  championId: string | null;
+}
+
+function generateSeedOrder(size: number): number[] {
+  let order = [0, 1];
+  while (order.length < size) {
+    const nextLen = order.length * 2;
+    const expanded: number[] = [];
+    for (const s of order) {
+      expanded.push(s, nextLen - 1 - s);
+    }
+    order = expanded;
+  }
+  return order;
+}
+
+function propagateWinner(
+  rounds: KnockoutMatch[][],
+  roundIdx: number,
+  matchIdx: number,
+  winnerId: string,
+): void {
+  if (roundIdx + 1 >= rounds.length) return;
+  const nextMatch = rounds[roundIdx + 1][Math.floor(matchIdx / 2)];
+  if (!nextMatch) return;
+  if (matchIdx % 2 === 0) {
+    nextMatch.leftId = winnerId;
+  } else {
+    nextMatch.rightId = winnerId;
+  }
+  if (nextMatch.leftId && nextMatch.rightId && nextMatch.status === 'pending') {
+    nextMatch.status = 'ready';
+  }
+}
+
+export function buildKnockoutBracket(
+  rankedEntries: TeacherGalleryEntry[],
+  maxSize: 4 | 8 | 16 = 8,
+): KnockoutBracket {
+  const capped = rankedEntries.slice(0, maxSize);
+  let size = 2;
+  while (size < capped.length && size < maxSize) {
+    size *= 2;
+  }
+  const totalRounds = Math.max(1, Math.round(Math.log2(size)));
+  const rounds: KnockoutMatch[][] = [];
+
+  for (let r = 0; r < totalRounds; r++) {
+    const count = size / Math.pow(2, r + 1);
+    const roundMatches: KnockoutMatch[] = [];
+    for (let m = 0; m < count; m++) {
+      roundMatches.push({
+        id: `r${r}-m${m}`,
+        roundIdx: r,
+        matchIdx: m,
+        leftId: null,
+        rightId: null,
+        winnerId: null,
+        status: 'pending',
+      });
+    }
+    rounds.push(roundMatches);
+  }
+
+  const seedOrder = generateSeedOrder(size);
+  for (let m = 0; m < rounds[0].length; m++) {
+    const leftEntry = capped[seedOrder[m * 2]] ?? null;
+    const rightEntry = capped[seedOrder[m * 2 + 1]] ?? null;
+    const match = rounds[0][m];
+    match.leftId = leftEntry?.id ?? null;
+    match.rightId = rightEntry?.id ?? null;
+
+    if (match.leftId && !match.rightId) {
+      match.winnerId = match.leftId;
+      match.status = 'done';
+      match.summary = 'BYE';
+      propagateWinner(rounds, 0, m, match.leftId);
+    } else if (!match.leftId && match.rightId) {
+      match.winnerId = match.rightId;
+      match.status = 'done';
+      match.summary = 'BYE';
+      propagateWinner(rounds, 0, m, match.rightId);
+    } else if (match.leftId && match.rightId) {
+      match.status = 'ready';
+    }
+  }
+
+  const finalMatch = rounds[rounds.length - 1]?.[0];
+  return {
+    size,
+    rounds,
+    championId: finalMatch?.winnerId ?? null,
+  };
+}
+
+export function advanceKnockoutMatch(
+  bracket: KnockoutBracket,
+  matchId: string,
+  winnerId: string,
+  summary: string,
+): KnockoutBracket {
+  const rounds: KnockoutMatch[][] = bracket.rounds.map((r) => r.map((m) => ({ ...m })));
+  for (let r = 0; r < rounds.length; r++) {
+    for (let m = 0; m < rounds[r].length; m++) {
+      const match = rounds[r][m];
+      if (match.id === matchId) {
+        match.winnerId = winnerId;
+        match.status = 'done';
+        match.summary = summary;
+        propagateWinner(rounds, r, m, winnerId);
+      }
+    }
+  }
+  const finalMatch = rounds[rounds.length - 1]?.[0];
+  return {
+    ...bracket,
+    rounds,
+    championId: finalMatch?.winnerId ?? bracket.championId,
+  };
 }
