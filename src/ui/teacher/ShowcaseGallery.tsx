@@ -2,11 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   BarChart3,
+  Bot,
   Check,
   ChevronLeft,
   ChevronRight,
   Code2,
   Crown,
+  Dices,
   Download,
   FileDown,
   FileUp,
@@ -30,9 +32,11 @@ import { Lang, t } from '../../engine/i18n/text';
 import {
   advanceKnockoutMatch,
   buildKnockoutBracket,
+  CAPSTONE_PVP_RULES,
   CapstoneEvalReport,
   CapstoneProject,
   classifyMechaStyle,
+  createLeagueAiGalleryEntries,
   createSampleGalleryProjects,
   evaluateCapstoneAllBosses,
   exportGalleryCsv,
@@ -42,6 +46,7 @@ import {
   loadTeacherGallery,
   parseClassGalleryJson,
   parseShowcaseBatchInput,
+  PvpRuleId,
   runClassRoundRobin,
   saveTeacherGallery,
   serializeClassGalleryJson,
@@ -83,6 +88,9 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang, readOnly
   const [pvpAutoPlayPending, setPvpAutoPlayPending] = useState(false);
   const [pvpPulseKey, setPvpPulseKey] = useState(0);
   const [showCodeCompare, setShowCodeCompare] = useState(false);
+  const [pvpRule, setPvpRule] = useState<PvpRuleId>('standard');
+  const [bo5Left, setBo5Left] = useState(0);
+  const [bo5Right, setBo5Right] = useState(0);
   const [timerSec, setTimerSec] = useState(120);
   const [timerRunning, setTimerRunning] = useState(false);
   const [tourneyTab, setTourneyTab] = useState<'roundrobin' | 'knockout'>('roundrobin');
@@ -160,8 +168,8 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang, readOnly
 
   const pvpResult = useMemo(() => {
     if (!leftPvpItem || !rightPvpItem) return null;
-    return simulateCapstonePvp(leftPvpItem.project, rightPvpItem.project);
-  }, [leftPvpItem, rightPvpItem]);
+    return simulateCapstonePvp(leftPvpItem.project, rightPvpItem.project, { rule: pvpRule });
+  }, [leftPvpItem, rightPvpItem, pvpRule]);
 
   const currentPvpLog = pvpResult
     ? pvpResult.logs[pvpTurnIdx] ?? pvpResult.logs[pvpResult.logs.length - 1] ?? null
@@ -251,8 +259,8 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang, readOnly
 
   const roundRobin = useMemo(() => {
     if (stageMode !== 'tournament' || rankedItems.length < 2) return null;
-    return runClassRoundRobin(rankedItems.map((it) => it.entry));
-  }, [stageMode, rankedItems]);
+    return runClassRoundRobin(rankedItems.map((it) => it.entry), pvpRule);
+  }, [stageMode, rankedItems, pvpRule]);
 
   const activeStyle = useMemo(
     () => (activeItem ? classifyMechaStyle(activeItem.project, activeItem.report) : null),
@@ -271,7 +279,7 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang, readOnly
     if (!leftEntry || !rightEntry) {
       return { winnerId: leftId, summary: 'BYE' };
     }
-    const sim = simulateCapstonePvp(leftEntry.project, rightEntry.project);
+    const sim = simulateCapstonePvp(leftEntry.project, rightEntry.project, { rule: pvpRule });
     let winnerId: string;
     if (sim.winner === 'left') winnerId = leftId;
     else if (sim.winner === 'right') winnerId = rightId;
@@ -414,6 +422,35 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang, readOnly
         lang,
       ),
     );
+  };
+
+  const handleLoadAiLeague = () => {
+    sound.breachSuccess();
+    const league = createLeagueAiGalleryEntries(lang);
+    const existingPayloads = new Set(entries.map((e) => e.rawPayload));
+    const toAdd = league.filter((s) => !existingPayloads.has(s.rawPayload));
+    if (toAdd.length > 0) {
+      setEntries((prev) => [...prev, ...toAdd]);
+      setSelectedId(toAdd[0].id);
+    }
+    flashNotice(
+      t(
+        {
+          en: `Added ${toAdd.length} AI Gym League teams for instant 8-bot tournaments!`,
+          zh: `已加入 ${toAdd.length} 隻 AI 道館聯賽隊伍！搭配師生兩人直接湊滿 8 強冠軍盃！`,
+        },
+        lang,
+      ),
+    );
+  };
+
+  const handleCycleRandomRule = () => {
+    sound.click();
+    const others = CAPSTONE_PVP_RULES.filter((r) => r.id !== pvpRule);
+    const pick = others[Math.floor(Math.random() * others.length)] ?? CAPSTONE_PVP_RULES[0];
+    setPvpRule(pick.id);
+    setPvpTurnIdx(0);
+    setPvpAutoPlayPending(true);
   };
 
   const handleExportCsv = () => {
@@ -648,6 +685,10 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang, readOnly
             <button type="button" className="tac-btn lime" onClick={handleLoadSamples}>
               <Sparkles size={14} />
               <span>{t({ en: 'Load 2 Demo Entries', zh: '載入 2 組示範對比' }, lang)}</span>
+            </button>
+            <button type="button" className="tac-btn ghost" onClick={handleLoadAiLeague}>
+              <Bot size={14} />
+              <span>{t({ en: '+5 AI League Teams', zh: '🤖 載入 5 隻 AI 聯賽隊' }, lang)}</span>
             </button>
             {siteEntries.length > 0 && (
               <button type="button" className="tac-btn ghost" onClick={handleLoadSiteEntries}>
@@ -915,11 +956,82 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang, readOnly
                   {t(
                     {
                       en: 'DEMO DAY TOURNAMENT // LIVE 1V1 SHOWDOWN',
-                      zh: '班級錦標賽投影 // 任選兩位學生機甲進行 1v1 即時單挑',
+                      zh: '班級／師生 1v1 單挑投影 // 支援變則賽制與 Bo5 計分板',
                     },
                     lang,
                   )}
                 </span>
+                <div className="sg-bo5-bar mono" aria-label="Bo5 Series Scoreboard">
+                  <span className="sg-bo5-title">BO5</span>
+                  <strong className={bo5Left >= 3 ? 'sg-bo5-win' : ''}>
+                    {lang === 'zh-Hant' ? '藍' : 'B'} {bo5Left}
+                  </strong>
+                  <span>:</span>
+                  <strong className={bo5Right >= 3 ? 'sg-bo5-win' : ''}>
+                    {bo5Right} {lang === 'zh-Hant' ? '紅' : 'R'}
+                  </strong>
+                  {(bo5Left >= 3 || bo5Right >= 3) && (
+                    <span className="capstone-hint-tag">
+                      👑 {bo5Left >= 3 ? leftPvpItem.project.mechName : rightPvpItem.project.mechName}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="capstone-pb-btn primary"
+                    disabled={pvpResult.winner === 'draw'}
+                    onClick={() => {
+                      sound.missionClear();
+                      if (pvpResult.winner === 'left') setBo5Left((n) => n + 1);
+                      else if (pvpResult.winner === 'right') setBo5Right((n) => n + 1);
+                    }}
+                  >
+                    {lang === 'zh-Hant' ? '+ 記下本局勝分' : '+ Record Point'}
+                  </button>
+                  <button
+                    type="button"
+                    className="capstone-pb-btn"
+                    onClick={handleCycleRandomRule}
+                    title={lang === 'zh-Hant' ? '抽下一個變則開打下一局' : 'Roll next rule'}
+                  >
+                    <Dices size={12} />
+                    <span>{lang === 'zh-Hant' ? '換規則下一局' : 'Next Rule'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="capstone-pb-btn"
+                    onClick={() => {
+                      sound.click();
+                      setBo5Left(0);
+                      setBo5Right(0);
+                    }}
+                    title={lang === 'zh-Hant' ? '重設 Bo5 比數' : 'Reset Bo5'}
+                  >
+                    ↺
+                  </button>
+                </div>
+              </div>
+
+              <div className="capstone-rule-bar" role="radiogroup" aria-label="Teacher PvP rules">
+                <span className="capstone-sublabel mono">
+                  {lang === 'zh-Hant' ? '對戰賽制：' : 'RULE:'}
+                </span>
+                {CAPSTONE_PVP_RULES.map((ruleSpec) => (
+                  <button
+                    key={ruleSpec.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={pvpRule === ruleSpec.id}
+                    className={`capstone-mutator-pill ${pvpRule === ruleSpec.id ? 'active' : ''}`}
+                    onClick={() => {
+                      sound.click();
+                      setPvpRule(ruleSpec.id);
+                      setPvpTurnIdx(0);
+                    }}
+                    title={t(ruleSpec.desc, lang)}
+                  >
+                    <span className="mono">{t(ruleSpec.badge, lang)}</span>
+                  </button>
+                ))}
               </div>
 
               <div className="sg-pvp-pickers-row">
@@ -983,6 +1095,7 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang, readOnly
                 pulseKey={pvpPulseKey}
                 turnDurationMs={turnDurationMs}
                 playing={pvpPlaying}
+                rule={pvpRule}
                 lang={lang}
               />
 
@@ -1207,6 +1320,34 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({ lang, readOnly
                         </button>
                       </div>
                     )}
+                  </div>
+
+                  <div className="capstone-rule-bar" role="radiogroup" aria-label="Tournament PvP rules">
+                    <span className="capstone-sublabel mono">
+                      {lang === 'zh-Hant' ? '聯賽賽制：' : 'TOURNEY RULE:'}
+                    </span>
+                    {CAPSTONE_PVP_RULES.map((ruleSpec) => (
+                      <button
+                        key={ruleSpec.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={pvpRule === ruleSpec.id}
+                        className={`capstone-mutator-pill ${pvpRule === ruleSpec.id ? 'active' : ''}`}
+                        onClick={() => {
+                          sound.click();
+                          setPvpRule(ruleSpec.id);
+                          setBracketState(
+                            buildKnockoutBracket(
+                              rankedItems.map((it) => it.entry),
+                              bracketMaxSize,
+                            ),
+                          );
+                        }}
+                        title={t(ruleSpec.desc, lang)}
+                      >
+                        <span className="mono">{t(ruleSpec.badge, lang)}</span>
+                      </button>
+                    ))}
                   </div>
 
                   {tourneyTab === 'roundrobin' && roundRobin ? (

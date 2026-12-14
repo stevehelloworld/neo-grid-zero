@@ -6275,6 +6275,142 @@ p {
   }
 }
 
+/* ── 1-on-1 & Extended Modes: Rules Bar, Bo5, 3v3 Relay, Tri-War ──────── */
+
+.capstone-rule-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sg-bo5-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 5px 10px;
+  border-radius: 9px;
+  background: #07101f;
+  border: 1px solid rgba(148, 179, 204, 0.28);
+  font-size: 12px;
+  color: #e2e8f0;
+}
+
+.sg-bo5-title {
+  color: #7dd3fc;
+  font-weight: 800;
+}
+
+.sg-bo5-win {
+  color: #b8ff3c;
+}
+
+.relay-setup-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.relay-squad-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.relay-order-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.relay-order-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: #07101f;
+  border: 1px solid rgba(148, 179, 204, 0.24);
+  font-size: 12px;
+  color: #e2e8f0;
+  flex-wrap: wrap;
+}
+
+.relay-seed {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(0, 240, 255, 0.14);
+  color: #67e8f9;
+  font-weight: 800;
+}
+
+.relay-order-btns {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.relay-bouts-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.relay-bout-card {
+  flex: 1 1 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #07101f;
+  border: 1px solid rgba(148, 179, 204, 0.24);
+  color: #cbd5e1;
+  text-align: left;
+}
+
+.relay-bout-card.active {
+  border-color: #00f0ff;
+  background: rgba(0, 240, 255, 0.14);
+  color: #f0f6ff;
+}
+
+.relay-bout-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: #7dd3fc;
+  font-weight: 700;
+}
+
+.relay-bout-names {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+}
+
+.relay-bout-names .win {
+  color: #b8ff3c;
+  font-weight: 700;
+}
+
+.ml-triwar-card {
+  overflow-x: auto;
+}
+
+@media (max-width: 960px) {
+  .relay-setup-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media print {
   body {
     background: #ffffff;

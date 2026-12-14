@@ -6,9 +6,11 @@ import {
   CAPSTONE_PLAYER_MAX_HP,
   CAPSTONE_PLAYER_START_ENERGY,
   CAPSTONE_PVP_MAX_TURNS,
+  CAPSTONE_PVP_RULES,
   CapstoneAccent,
   CapstoneProject,
   CapstonePvpTurnLog,
+  PvpRuleId,
 } from '../../game/capstone/capstoneEngine';
 import { ByteHeroStatus, drawArenaAtmosphere, drawByteHero } from '../stages/drawByteHero';
 
@@ -21,6 +23,7 @@ export interface CapstonePvpCanvasProps {
   pulseKey?: number;
   turnDurationMs?: number;
   playing?: boolean;
+  rule?: PvpRuleId;
   lang: Lang;
 }
 
@@ -94,6 +97,7 @@ export const CapstonePvpCanvas: React.FC<CapstonePvpCanvasProps> = ({
   pulseKey = 0,
   turnDurationMs = 1250,
   playing = false,
+  rule = 'standard',
   lang,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -105,6 +109,7 @@ export const CapstonePvpCanvas: React.FC<CapstonePvpCanvasProps> = ({
     isFinalTurn,
     turnDurationMs,
     playing,
+    rule,
     lang,
   });
   propsRef.current = {
@@ -115,6 +120,7 @@ export const CapstonePvpCanvas: React.FC<CapstonePvpCanvasProps> = ({
     isFinalTurn,
     turnDurationMs,
     playing,
+    rule,
     lang,
   };
 
@@ -576,11 +582,17 @@ export const CapstonePvpCanvas: React.FC<CapstonePvpCanvasProps> = ({
 
       // Center VS / Turn Banner
       if (!compact) {
+        const ruleSpec = p.rule && p.rule !== 'standard'
+          ? CAPSTONE_PVP_RULES.find((r) => r.id === p.rule)
+          : undefined;
+        const ruleTag = ruleSpec ? `${lang === 'zh-Hant' ? ruleSpec.badge.zh : ruleSpec.badge.en} · ` : '';
         ctx.textAlign = 'center';
         ctx.font = '700 11px "JetBrains Mono", monospace';
-        ctx.fillStyle = '#e2e8f0';
+        ctx.fillStyle = ruleSpec ? '#fde68a' : '#e2e8f0';
         ctx.fillText(
-          log ? `1V1 VS · TURN ${log.turn}` : `1V1 ARENA · MAX ${CAPSTONE_PVP_MAX_TURNS}T`,
+          log
+            ? `1V1 · ${ruleTag}TURN ${log.turn}`
+            : `1V1 ARENA · ${ruleTag}MAX ${CAPSTONE_PVP_MAX_TURNS}T`,
           w / 2,
           21,
         );

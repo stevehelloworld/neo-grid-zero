@@ -25,6 +25,7 @@ import {
   createCapstoneRivals,
   evaluateCapstoneAllBosses,
   FlowRuleNode,
+  runClassRoundRobin,
   simulateCapstoneBoss,
   simulateCapstonePvp,
 } from '../../game/capstone/capstoneEngine';
@@ -51,6 +52,7 @@ import { CodeTerminal } from '../CodeTerminal';
 export interface MlLabViewProps {
   project: CapstoneProject;
   loadoutBar: React.ReactNode;
+  slotProjects?: Array<{ id: string; label: string; project: CapstoneProject }>;
   onApplyToSlot: (
     slotId: CapstoneLoadoutSlotId,
     code: string,
@@ -73,6 +75,7 @@ const MOVE_CELL_COLOR: Record<CapstoneMove | 'FAULT', { bg: string; fg: string; 
 export const MlLabView: React.FC<MlLabViewProps> = ({
   project,
   loadoutBar,
+  slotProjects,
   onApplyToSlot,
   lang,
 }) => {
@@ -226,6 +229,16 @@ export const MlLabView: React.FC<MlLabViewProps> = ({
     () => evaluateOverfittingReport({ ...project, code: deferredCode }),
     [project, deferredCode],
   );
+
+  const triWar = useMemo(() => {
+    if (!slotProjects || slotProjects.length < 2) return null;
+    const entries = slotProjects.map((s) => ({
+      id: s.id,
+      rawPayload: s.id,
+      project: { ...s.project, mechName: s.label },
+    }));
+    return runClassRoundRobin(entries, 'standard');
+  }, [slotProjects]);
 
   const triggerAppliedNotice = (slotId: CapstoneLoadoutSlotId) => {
     const label = slotId === 'main' ? 'A' : slotId === 'trial' ? 'B' : 'C';
@@ -930,6 +943,40 @@ export const MlLabView: React.FC<MlLabViewProps> = ({
                   ))}
                 </div>
               </div>
+
+              {triWar && (
+                <div className="capstone-card ml-triwar-card">
+                  <div className="capstone-card-head">
+                    <span className="mono">
+                      {lang === 'zh-Hant'
+                        ? '⚔️ 三槽 AI 內戰評比（A 手寫 vs B 突變 vs C 擂台）'
+                        : '⚔️ A / B / C LOADOUT TRI-WAR (ROUND-ROBIN)'}
+                    </span>
+                  </div>
+                  <table className="sg-rr-table ml-triwar-table">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>{lang === 'zh-Hant' ? '戰術槽位' : 'Slot'}</th>
+                        <th>{lang === 'zh-Hant' ? '勝-平-負' : 'W-D-L'}</th>
+                        <th>{lang === 'zh-Hant' ? '積分' : 'PTS'}</th>
+                        <th>{lang === 'zh-Hant' ? '平均回合' : 'Avg'}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {triWar.standings.map((st, idx) => (
+                        <tr key={st.entryId}>
+                          <td className="mono">#{idx + 1}</td>
+                          <td className="mono"><strong>{st.mechName}</strong></td>
+                          <td className="mono">{st.wins}-{st.draws}-{st.losses}</td>
+                          <td className="mono sg-rr-pts">{st.points}</td>
+                          <td className="mono">{st.avgTurns}T</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </section>
         </div>

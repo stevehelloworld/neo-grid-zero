@@ -9,6 +9,8 @@ import {
   classifyMechaStyle,
   createCapstoneRivals,
   createDefaultCapstoneProject,
+  createLeagueAiGalleryEntries,
+  createRelayAiSquads,
   createSampleGalleryProjects,
   decodeShowcasePayload,
   diagnoseBattleResult,
@@ -26,6 +28,7 @@ import {
   serializeClassGalleryJson,
   simulateCapstoneBoss,
   simulateCapstonePvp,
+  simulateSquadRelay,
 } from './capstoneEngine';
 
 describe('Capstone engine, flowchart compiler & showcase codec', () => {
@@ -322,8 +325,8 @@ describe('Capstone engine, flowchart compiler & showcase codec', () => {
     expect(golfChallenges.find((c) => c.id === 'golf')?.passed).toBe(true);
     expect(golfChallenges.find((c) => c.id === 'mutator')?.passed).toBe(true);
 
-    // 3. All 6 Debug Clinic Cases: buggy fails, intended fix passes, findFirstMistakeTurnIdx locates mistake
-    expect(CAPSTONE_DEBUG_CASES).toHaveLength(6);
+    // 3. All 8 Debug Clinic Cases: buggy fails, intended fix passes, findFirstMistakeTurnIdx locates mistake
+    expect(CAPSTONE_DEBUG_CASES).toHaveLength(8);
     for (const dbg of CAPSTONE_DEBUG_CASES) {
       const res = evaluateDebugCase(dbg, dbg.buggyCode);
       expect(res.passed).toBe(false);
@@ -365,6 +368,18 @@ describe('Capstone engine, flowchart compiler & showcase codec', () => {
       evaluateDebugCase(
         CAPSTONE_DEBUG_CASES[5],
         CAPSTONE_DEBUG_CASES[5].buggyCode.replace('turn % 2 == 1', 'turn % 2 == 0'),
+      ).passed,
+    ).toBe(true);
+    expect(
+      evaluateDebugCase(
+        CAPSTONE_DEBUG_CASES[6],
+        CAPSTONE_DEBUG_CASES[6].buggyCode.replace('energy >= 75', 'energy >= 55'),
+      ).passed,
+    ).toBe(true);
+    expect(
+      evaluateDebugCase(
+        CAPSTONE_DEBUG_CASES[7],
+        CAPSTONE_DEBUG_CASES[7].buggyCode.replace('energy >= 95', 'energy >= 55'),
       ).passed,
     ).toBe(true);
 
@@ -469,5 +484,49 @@ describe('Capstone engine, flowchart compiler & showcase codec', () => {
     const bracket5 = buildKnockoutBracket([...pool, e4, e5], 8);
     expect(bracket5.size).toBe(8);
     expect(bracket5.rounds).toHaveLength(3);
+  });
+
+  it('supports 4 PvP rule variants, 3v3 KOF squad relay, and 5-AI league gallery helper', () => {
+    const starter = createDefaultCapstoneProject('zh-Hant');
+    const chargeBot = {
+      ...starter,
+      code: `static String decideMove(int hp, int bossHp, int energy, int turn) { return "CHARGE"; }`,
+    };
+    const strikeBot = {
+      ...starter,
+      code: `static String decideMove(int hp, int bossHp, int energy, int turn) { return "STRIKE"; }`,
+    };
+    const shieldBot = {
+      ...starter,
+      code: `static String decideMove(int hp, int bossHp, int energy, int turn) { return "SHIELD"; }`,
+    };
+
+    // no-heal disables CHARGE HP restoration (breaks infinite stall cleanly)
+    const noHealRes = simulateCapstonePvp(chargeBot, strikeBot, { rule: 'no-heal' });
+    expect(noHealRes.rule).toBe('no-heal');
+    expect(noHealRes.winner).toBe('right');
+    expect(noHealRes.logs[0].leftHealed).toBe(0);
+
+    // max-energy starts both at 100 EN
+    const maxEnRes = simulateCapstonePvp(strikeBot, strikeBot, { rule: 'max-energy' });
+    expect(maxEnRes.logs[0].leftStartEn).toBe(100);
+    expect(maxEnRes.logs[0].rightStartEn).toBe(100);
+
+    // thorns deals 20 raw counter damage on SHIELD
+    const thornsRes = simulateCapstonePvp(shieldBot, strikeBot, { rule: 'thorns' });
+    expect(thornsRes.logs[0].leftDmgDealt).toBe(20);
+
+    // 3v3 KOF Squad Relay carries winner HP + 15 pit repair
+    const aiSquads = createRelayAiSquads('zh-Hant');
+    expect(aiSquads).toHaveLength(2);
+    const champ = createSampleGalleryProjects('zh-Hant')[1].project;
+    const relay = simulateSquadRelay([champ, champ, champ], aiSquads[0].squad, 'standard');
+    expect(relay.bouts.length).toBeGreaterThanOrEqual(3);
+    expect(relay.bouts[0].leftStartHp).toBe(100);
+
+    // 5-AI League Roster creates 5 unique valid gallery entries
+    const leagueEntries = createLeagueAiGalleryEntries('zh-Hant');
+    expect(leagueEntries).toHaveLength(5);
+    expect(new Set(leagueEntries.map((e) => e.id)).size).toBe(5);
   });
 });

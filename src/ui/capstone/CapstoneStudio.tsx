@@ -491,6 +491,28 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
     }
   };
 
+  const squadProjects = useMemo(() => {
+    const defs: Array<{ slotId: CapstoneLoadoutSlotId; label: string }> = [
+      { slotId: 'main', label: lang === 'zh-Hant' ? 'A 標準主力' : 'Slot A' },
+      { slotId: 'trial', label: lang === 'zh-Hant' ? 'B 突變特戰' : 'Slot B' },
+      { slotId: 'pvp', label: lang === 'zh-Hant' ? 'C 1v1 擂台' : 'Slot C' },
+    ];
+    return defs.map((d) => {
+      const isLive = loadouts.activeSlot === d.slotId;
+      const slot = loadouts.slots[d.slotId];
+      return {
+        slotId: d.slotId,
+        label: d.label,
+        project: {
+          ...project,
+          code: isLive ? project.code : slot.code,
+          nodes: isLive ? project.nodes : slot.nodes,
+          defaultAction: isLive ? project.defaultAction : slot.defaultAction,
+        },
+      };
+    });
+  }, [loadouts, project, lang]);
+
   return (
     <div className="capstone-shell">
       {/* Studio Header */}
@@ -1204,6 +1226,7 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
           onChangeCode={(next) => updateProject({ code: next })}
           starterCode={compileFlowchartToJava(project.nodes, project.defaultAction)}
           loadoutBar={renderLoadoutBar()}
+          squadProjects={squadProjects}
           initialRival={pvpRivalArg}
           onBeatRivals={(names) =>
             setProgress((prev) => {
@@ -1219,6 +1242,11 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
         <MlLabView
           project={project}
           loadoutBar={renderLoadoutBar()}
+          slotProjects={squadProjects.map((s) => ({
+            id: s.slotId,
+            label: s.label,
+            project: s.project,
+          }))}
           onApplyToSlot={handleApplyMlCode}
           lang={lang}
         />

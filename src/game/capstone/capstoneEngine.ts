@@ -1748,6 +1748,74 @@ export const CAPSTONE_DEBUG_CASES: CapstoneDebugCase[] = [
   return "STRIKE";
 }`,
   },
+  {
+    id: 'dbg-07',
+    num: 'BUG 07',
+    title: { en: 'Regen Armor Stall', zh: '裝甲再生刮痧死局' },
+    symptom: {
+      en: 'Under 🧬 Armor Regen (+5 HP whenever playerDmg < 30), waiting until energy >= 75 and hp <= 35 lets Titan out-heal you!',
+      zh: '在「🧬 裝甲再生」突變下，等 `energy >= 75` 才放大招且 `hp <= 35` 才回補，結果被 Boss 邊打邊再生耗死！',
+    },
+    goal: {
+      en: 'Lower the OVERDRIVE burst threshold to 55 (or raise CHARGE to 55) to break Armor Regen and defeat Tier 2 Titan.',
+      zh: '調低 OVERDRIVE 門檻至 55（或調高 CHARGE 安全線）破除再生並擊破第 2 關泰坦！',
+    },
+    hint: {
+      en: 'Change `energy >= 75` to `energy >= 55` (or raise `hp <= 35` to `55`) so Armor Break fires often enough!',
+      zh: '把 `energy >= 75` 改成 `energy >= 55`（或把 `hp <= 35` 調高到 `55`），就能順利打穿第 2 關再生泰坦！',
+    },
+    bossTierIdx: 1,
+    mutator: 'regen',
+    buggyCode: `static String decideMove(int hp, int bossHp, int energy, int turn) {
+  if (bossHp <= 36 && energy >= 40) {
+    return "OVERDRIVE";
+  }
+  if (turn % 3 == 0 && energy >= 15) {
+    return "SHIELD";
+  }
+  if (energy >= 75) {
+    return "OVERDRIVE";
+  }
+  if (hp <= 35) {
+    return "CHARGE";
+  }
+  return "STRIKE";
+}`,
+  },
+  {
+    id: 'dbg-08',
+    num: 'BUG 08',
+    title: { en: 'Energy Siphon Starvation', zh: '能源汲取乾涸陷阱' },
+    symptom: {
+      en: 'Under 🔋 Energy Siphon (-10 EN per hit) against Tier 3 OVERLORD, waiting until energy >= 95 locks OVERDRIVE out forever!',
+      zh: '在「🔋 能源汲取」突變下對戰第 3 關虛空主宰，要求存滿 `95` 能量導致大招放不出來！',
+    },
+    goal: {
+      en: 'Lower the OVERDRIVE burst threshold from 95 to 55 so energy spends before Siphon drains it away.',
+      zh: '將 `energy >= 95` 調降至 `55`，趁能量被吸乾前打出爆發並擊破第 3 關虛空主宰！',
+    },
+    hint: {
+      en: 'Every hit steals 10 EN, so you rarely reach 95. Lower `energy >= 95` to `energy >= 55`!',
+      zh: '每次挨打都會被吸走 10 能量根本存不到 95！把 `energy >= 95` 改成 `energy >= 55` 即可破關。',
+    },
+    bossTierIdx: 2,
+    mutator: 'siphon',
+    buggyCode: `static String decideMove(int hp, int bossHp, int energy, int turn) {
+  if (bossHp <= 36 && energy >= 40) {
+    return "OVERDRIVE";
+  }
+  if (turn % 3 == 0 && energy >= 15) {
+    return "SHIELD";
+  }
+  if (energy >= 95) {
+    return "OVERDRIVE";
+  }
+  if (hp <= 55) {
+    return "CHARGE";
+  }
+  return "STRIKE";
+}`,
+  },
 ];
 
 export function evaluateDebugCase(
@@ -1785,6 +1853,54 @@ export function findFirstMistakeTurnIdx(result: CapstoneBossResult): number {
 
 export const CAPSTONE_PVP_MAX_TURNS = 999;
 
+export type PvpRuleId = 'standard' | 'no-heal' | 'max-energy' | 'thorns';
+
+export interface PvpRuleSpec {
+  id: PvpRuleId;
+  name: BiText;
+  badge: BiText;
+  desc: BiText;
+}
+
+export const CAPSTONE_PVP_RULES: PvpRuleSpec[] = [
+  {
+    id: 'standard',
+    name: { en: 'Standard 1v1', zh: '標準 1v1' },
+    badge: { en: '⚔️ Standard', zh: '⚔️ 標準 1v1' },
+    desc: {
+      en: 'Pure 999-turn duel: 30 start EN, CHARGE +26 HP, SHIELD 10 counter.',
+      zh: '純淨 999 回合對決：30 初始能量、CHARGE 回 +26 HP、SHIELD 反彈 10。',
+    },
+  },
+  {
+    id: 'no-heal',
+    name: { en: 'No-Heal Deathmatch', zh: '禁補血死戰' },
+    badge: { en: '🚫 No-Heal', zh: '🚫 禁補血死戰' },
+    desc: {
+      en: 'CHARGE grants +30 EN only (0 HP healed) — zero infinite stalling!',
+      zh: 'CHARGE 只補能量（+0 HP 治療），徹底打破龜盾無限回血僵局！',
+    },
+  },
+  {
+    id: 'max-energy',
+    name: { en: 'Max Energy Start', zh: '滿能開局' },
+    badge: { en: '⚡ Max 100 EN', zh: '⚡ 滿能開局' },
+    desc: {
+      en: 'Both fighters start with 100 Energy — Turn 1 OVERDRIVE vs SHIELD mind-game!',
+      zh: '雙方開局直接 100 滿能量！第 1 回合就上演大招 vs 護盾心理博弈！',
+    },
+  },
+  {
+    id: 'thorns',
+    name: { en: 'Thorns Counter 20', zh: '強化盾反 20' },
+    badge: { en: '🪞 Thorns 20', zh: '🪞 強化盾反' },
+    desc: {
+      en: 'SHIELD counters for 20 raw DMG (instead of 10), punishing predictable attack spam!',
+      zh: 'SHIELD 反擊傷害倍增至 20（原 10），專門懲罰無腦狂攻對手！',
+    },
+  },
+];
+
 export interface CapstonePvpTurnLog {
   turn: number;
   leftStartHp: number;
@@ -1819,18 +1935,29 @@ export interface CapstonePvpResult {
   leftTotalDmg: number;
   rightTotalDmg: number;
   logs: CapstonePvpTurnLog[];
+  rule: PvpRuleId;
   leftError?: { line: number; message: string };
   rightError?: { line: number; message: string };
+}
+
+export interface SimulatePvpOptions {
+  rule?: PvpRuleId;
+  leftStartHp?: number;
+  rightStartHp?: number;
 }
 
 export function simulateCapstonePvp(
   left: CapstoneProject,
   right: CapstoneProject,
+  options: SimulatePvpOptions = {},
 ): CapstonePvpResult {
-  let leftHp = CAPSTONE_PLAYER_MAX_HP;
-  let rightHp = CAPSTONE_PLAYER_MAX_HP;
-  let leftEn = CAPSTONE_PLAYER_START_ENERGY;
-  let rightEn = CAPSTONE_PLAYER_START_ENERGY;
+  const rule: PvpRuleId = options.rule ?? 'standard';
+  let leftHp = options.leftStartHp ?? CAPSTONE_PLAYER_MAX_HP;
+  let rightHp = options.rightStartHp ?? CAPSTONE_PLAYER_MAX_HP;
+  const startEn =
+    rule === 'max-energy' ? CAPSTONE_PLAYER_MAX_ENERGY : CAPSTONE_PLAYER_START_ENERGY;
+  let leftEn = startEn;
+  let rightEn = startEn;
   let leftTotalDmg = 0;
   let rightTotalDmg = 0;
   let leftError: { line: number; message: string } | undefined;
@@ -1875,8 +2002,8 @@ export function simulateCapstonePvp(
       ? null
       : resolveMoveAction(String(rRun.returnValue!.value).trim().toUpperCase(), rightEn, rightHp);
 
-    const lHealed = lAct?.healed ?? 0;
-    const rHealed = rAct?.healed ?? 0;
+    const lHealed = rule === 'no-heal' ? 0 : (lAct?.healed ?? 0);
+    const rHealed = rule === 'no-heal' ? 0 : (rAct?.healed ?? 0);
     leftHp = Math.min(CAPSTONE_PLAYER_MAX_HP, leftHp + lHealed);
     rightHp = Math.min(CAPSTONE_PLAYER_MAX_HP, rightHp + rHealed);
     leftEn = Math.max(0, Math.min(CAPSTONE_PLAYER_MAX_ENERGY, leftEn + (lAct?.energyDelta ?? 0)));
@@ -1884,8 +2011,10 @@ export function simulateCapstonePvp(
 
     const lShielded = Boolean(lAct?.shielded);
     const rShielded = Boolean(rAct?.shielded);
-    const lRawDmg = lAct?.playerDmg ?? 0;
-    const rRawDmg = rAct?.playerDmg ?? 0;
+    const lRawDmg =
+      rule === 'thorns' && lShielded ? 20 : (lAct?.playerDmg ?? 0);
+    const rRawDmg =
+      rule === 'thorns' && rShielded ? 20 : (rAct?.playerDmg ?? 0);
 
     const leftDmgDealt = rShielded ? Math.round(lRawDmg * 0.25) : lRawDmg;
     const rightDmgDealt = lShielded ? Math.round(rRawDmg * 0.25) : rRawDmg;
@@ -1980,6 +2109,7 @@ export function simulateCapstonePvp(
     leftTotalDmg,
     rightTotalDmg,
     logs,
+    rule,
     leftError,
     rightError,
   };
@@ -2292,7 +2422,10 @@ export interface ClassRoundRobinResult {
   cells: Record<string, RoundRobinMatchCell>;
 }
 
-export function runClassRoundRobin(entries: TeacherGalleryEntry[]): ClassRoundRobinResult {
+export function runClassRoundRobin(
+  entries: TeacherGalleryEntry[],
+  rule: PvpRuleId = 'standard',
+): ClassRoundRobinResult {
   const stats = new Map<string, RoundRobinStanding & { turnsSum: number }>();
   for (const e of entries) {
     stats.set(e.id, {
@@ -2316,7 +2449,7 @@ export function runClassRoundRobin(entries: TeacherGalleryEntry[]): ClassRoundRo
     for (let j = i + 1; j < entries.length; j++) {
       const a = entries[i];
       const b = entries[j];
-      const res = simulateCapstonePvp(a.project, b.project);
+      const res = simulateCapstonePvp(a.project, b.project, { rule });
       const stA = stats.get(a.id)!;
       const stB = stats.get(b.id)!;
       stA.matches++;
@@ -2507,4 +2640,131 @@ export function advanceKnockoutMatch(
     rounds,
     championId: finalMatch?.winnerId ?? bracket.championId,
   };
+}
+
+// =============================================================================
+// 3v3 Squad Relay (KOF Winner-Stays-On) & 5-AI League Gallery Helper
+// =============================================================================
+
+export interface SquadRelayBout {
+  boutIndex: number;
+  leftSlotIdx: number;
+  rightSlotIdx: number;
+  leftStartHp: number;
+  rightStartHp: number;
+  result: CapstonePvpResult;
+}
+
+export interface SquadRelayResult {
+  winner: 'left' | 'right' | 'draw';
+  leftRemaining: number;
+  rightRemaining: number;
+  bouts: SquadRelayBout[];
+  rule: PvpRuleId;
+}
+
+export function simulateSquadRelay(
+  leftSquad: CapstoneProject[],
+  rightSquad: CapstoneProject[],
+  rule: PvpRuleId = 'standard',
+): SquadRelayResult {
+  const bouts: SquadRelayBout[] = [];
+  let li = 0;
+  let ri = 0;
+  let lHp = CAPSTONE_PLAYER_MAX_HP;
+  let rHp = CAPSTONE_PLAYER_MAX_HP;
+
+  const pitHeal = rule === 'no-heal' ? 0 : 15;
+
+  while (li < leftSquad.length && ri < rightSquad.length && bouts.length < 9) {
+    const startLHp = lHp;
+    const startRHp = rHp;
+    const res = simulateCapstonePvp(leftSquad[li], rightSquad[ri], {
+      rule,
+      leftStartHp: startLHp,
+      rightStartHp: startRHp,
+    });
+
+    bouts.push({
+      boutIndex: bouts.length,
+      leftSlotIdx: li,
+      rightSlotIdx: ri,
+      leftStartHp: startLHp,
+      rightStartHp: startRHp,
+      result: res,
+    });
+
+    if (res.winner === 'left') {
+      lHp = Math.min(CAPSTONE_PLAYER_MAX_HP, Math.max(1, res.leftFinalHp) + pitHeal);
+      ri++;
+      rHp = CAPSTONE_PLAYER_MAX_HP;
+    } else if (res.winner === 'right') {
+      rHp = Math.min(CAPSTONE_PLAYER_MAX_HP, Math.max(1, res.rightFinalHp) + pitHeal);
+      li++;
+      lHp = CAPSTONE_PLAYER_MAX_HP;
+    } else {
+      li++;
+      ri++;
+      lHp = CAPSTONE_PLAYER_MAX_HP;
+      rHp = CAPSTONE_PLAYER_MAX_HP;
+    }
+  }
+
+  const leftRemaining = Math.max(0, leftSquad.length - li);
+  const rightRemaining = Math.max(0, rightSquad.length - ri);
+  const winner: SquadRelayResult['winner'] =
+    leftRemaining > 0 && rightRemaining === 0
+      ? 'left'
+      : rightRemaining > 0 && leftRemaining === 0
+        ? 'right'
+        : leftRemaining > rightRemaining
+          ? 'left'
+          : rightRemaining > leftRemaining
+            ? 'right'
+            : 'draw';
+
+  return {
+    winner,
+    leftRemaining,
+    rightRemaining,
+    bouts,
+    rule,
+  };
+}
+
+export function createRelayAiSquads(
+  lang: Lang = 'zh-Hant',
+): Array<{ id: string; name: BiText; desc: BiText; squad: CapstoneProject[] }> {
+  const rivals = createCapstoneRivals(lang);
+  return [
+    {
+      id: 'iron-line',
+      name: { en: '🛡️ Iron Lineup', zh: '🛡️ 鋼鐵防線戰隊' },
+      desc: {
+        en: 'BERSERKER-X → IRON-AEGIS → NOVA-PRIME',
+        zh: '狂戰士先鋒搶血 → 雙數防盾中堅 → NOVA-PRIME 壓軸！',
+      },
+      squad: [rivals[0], rivals[1], rivals[2]],
+    },
+    {
+      id: 'apex-stars',
+      name: { en: '👑 Apex All-Stars', zh: '👑 魔王全明星戰隊' },
+      desc: {
+        en: 'IRON-AEGIS → MIRAGE-TURTLE → APEX-PUNISHER',
+        zh: '防盾消耗 → 高續航龜盾拖局 → 宗師處決者收官！',
+      },
+      squad: [rivals[1], rivals[3], rivals[4]],
+    },
+  ];
+}
+
+export function createLeagueAiGalleryEntries(lang: Lang = 'zh-Hant'): TeacherGalleryEntry[] {
+  return createCapstoneRivals(lang).map((project) => {
+    const rawPayload = encodeShowcasePayload(project);
+    return {
+      id: makeGalleryEntryId(rawPayload),
+      rawPayload,
+      project,
+    };
+  });
 }
