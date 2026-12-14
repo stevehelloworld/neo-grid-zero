@@ -6259,6 +6259,16 @@ p {
   .ml-slider-grid {
     grid-template-columns: 1fr;
   }
+  .ml-heatmap-grid {
+    grid-template-columns: 32px repeat(10, minmax(22px, 1fr));
+    gap: 2px;
+    min-width: 0;
+  }
+  .ml-hm-yaxis,
+  .ml-hm-xaxis,
+  .ml-hm-corner {
+    font-size: 9px;
+  }
   .ml-hm-cell {
     height: 24px;
     font-size: 8.5px;
