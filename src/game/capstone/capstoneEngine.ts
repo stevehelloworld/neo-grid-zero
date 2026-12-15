@@ -141,10 +141,10 @@ export const CAPSTONE_MUTATORS: BossMutatorSpec[] = [
     id: 'rapid',
     name: { en: 'Rapid Artillery', zh: '高頻重砲突變' },
     badge: { en: '⚡ 重砲頻率+1', zh: '⚡ 高頻重砲' },
-    ruleCode: 'if (turn % 2 == 0) heavyBeam()',
+    ruleCode: 'turn % 2 == 0: 75% rapid heavy (+3T overclock)',
     desc: {
-      en: 'Boss fires heavy cannon every 2nd turn (turn % 2 == 0; Tier 1 fires 34 DMG).',
-      zh: 'Boss 改為每 2 回合就轟重砲（turn % 2 == 0；第 1 關追加 34 傷重砲）！',
+      en: 'Boss fires 75%-caliber rapid heavy cannon every 2 turns (turn % 2 == 0: 32 / 38 / 39 DMG; Overclock delayed +3T).',
+      zh: 'Boss 改為每 2 回合連發輕量化重砲（turn % 2 == 0：32 / 38 / 39 傷，暴走延後 3 回合）！',
     },
   },
   {
@@ -171,10 +171,10 @@ export const CAPSTONE_MUTATORS: BossMutatorSpec[] = [
     id: 'regen',
     name: { en: 'Armor Regeneration', zh: '裝甲再生突變' },
     badge: { en: '🧬 Armor Regen', zh: '🧬 裝甲再生' },
-    ruleCode: 'if (playerDmg < 30) bossHp += 5',
+    ruleCode: 'dmg >= 30 ? +8 Armor Break : bossHp += 5',
     desc: {
-      en: 'Boss repairs +5 HP at turn end unless hit by OVERDRIVE (>=30 DMG Armor Break)!',
-      zh: '每回合結束若未受到 OVERDRIVE 重擊（>=30 傷破甲），Boss 自動回復 +5 HP！',
+      en: 'Boss repairs +5 HP if hit < 30 DMG, but OVERDRIVE (>=30 DMG) triggers Armor Break (+8 bonus DMG & blocks regen)!',
+      zh: '未達 30 傷時 Boss 回 +5 HP；但 OVERDRIVE 觸發弱點破甲（額外 +8 傷並阻斷再生）！',
     },
   },
 ];
@@ -465,6 +465,23 @@ export function resolveMoveAction(rawMove: string, energy: number, hp: number): 
   };
 }
 
+function resolveEffectiveBossSchedule(
+  boss: BossTierSpec,
+  mutator: BossMutatorId = 'none',
+): { heavyEvery?: number; heavyDmg?: number; overclockAfter?: number } {
+  const heavyEvery = mutator === 'rapid' ? 2 : boss.heavyEvery;
+  const heavyDmg =
+    mutator === 'rapid'
+      ? boss.heavyDmg
+        ? Math.round(boss.heavyDmg * 0.75)
+        : 32
+      : boss.heavyDmg;
+  const overclockAfter = boss.overclockAfter
+    ? boss.overclockAfter + (mutator === 'rapid' ? 3 : 0)
+    : undefined;
+  return { heavyEvery, heavyDmg, overclockAfter };
+}
+
 export function simulateCapstoneBoss(
   code: string,
   boss: BossTierSpec,
@@ -529,8 +546,14 @@ export function simulateCapstoneBoss(
 
     const rawMove = String(run.returnValue.value).trim().toUpperCase();
     const resolved = resolveMoveAction(rawMove, energy, hp);
-    const { move, validMove, playerDmg, healed, shielded, energyDelta } = resolved;
-    let { noteEn, noteZh } = resolved;
+    const { move, validMove, healed, shielded, energyDelta } = resolved;
+    let { playerDmg, noteEn, noteZh } = resolved;
+
+    if (mutator === 'regen' && playerDmg >= 30) {
+      playerDmg += 8;
+      noteEn += ' | Armor Break +8 DMG (No Regen)';
+      noteZh += '｜超載破甲 +8 傷（阻斷再生）';
+    }
 
     hp = Math.min(CAPSTONE_PLAYER_MAX_HP, hp + healed);
     energy = Math.max(0, Math.min(CAPSTONE_PLAYER_MAX_ENERGY, energy + energyDelta));
@@ -545,20 +568,19 @@ export function simulateCapstoneBoss(
       noteZh += `｜奇數反傷 -${reflected} HP`;
     }
 
-    const effectiveHeavyEvery = mutator === 'rapid' ? 2 : boss.heavyEvery;
-    const effectiveHeavyDmg = boss.heavyDmg ?? (mutator === 'rapid' ? 34 : undefined);
-    const heavyIncoming = Boolean(effectiveHeavyEvery && turn % effectiveHeavyEvery === 0);
+    const schedule = resolveEffectiveBossSchedule(boss, mutator);
+    const heavyIncoming = Boolean(schedule.heavyEvery && turn % schedule.heavyEvery === 0);
     const enraged = Boolean(boss.enrageHp && bossHp <= boss.enrageHp);
     const overclockBonus =
-      boss.overclockAfter && turn > boss.overclockAfter
-        ? (turn - boss.overclockAfter) * 12
+      schedule.overclockAfter && turn > schedule.overclockAfter
+        ? (turn - schedule.overclockAfter) * 12
         : 0;
     let bossIncoming = 0;
     let bossDmg = 0;
 
     if (bossHp > 0 && hp > 0) {
       bossIncoming =
-        (heavyIncoming && effectiveHeavyDmg ? effectiveHeavyDmg : boss.baseDmg) +
+        (heavyIncoming && schedule.heavyDmg ? schedule.heavyDmg : boss.baseDmg) +
         (enraged && boss.enrageBonus ? boss.enrageBonus : 0) +
         overclockBonus;
       bossDmg = shielded ? Math.round(bossIncoming * 0.25) : bossIncoming;
@@ -576,17 +598,12 @@ export function simulateCapstoneBoss(
         noteZh += `｜能源汲取 -${drain} EN`;
       }
 
-      if (mutator === 'regen') {
-        if (playerDmg < 30) {
-          const regenAmt = Math.min(5, boss.maxHp - bossHp);
-          if (regenAmt > 0) {
-            bossHp += regenAmt;
-            noteEn += ` | Regen +${regenAmt} HP`;
-            noteZh += `｜裝甲再生 +${regenAmt} HP`;
-          }
-        } else {
-          noteEn += ' | Armor Break (No Regen)';
-          noteZh += '｜超載破甲（阻斷再生）';
+      if (mutator === 'regen' && playerDmg < 30) {
+        const regenAmt = Math.min(5, boss.maxHp - bossHp);
+        if (regenAmt > 0) {
+          bossHp += regenAmt;
+          noteEn += ` | Regen +${regenAmt} HP`;
+          noteZh += `｜裝甲再生 +${regenAmt} HP`;
         }
       }
     }
@@ -674,16 +691,15 @@ export function predictBossNextAttack(
   currentBossHp: number,
   mutator: BossMutatorId = 'none',
 ): { dmg: number; heavy: boolean; enraged: boolean; overclock: boolean } {
-  const effectiveHeavyEvery = mutator === 'rapid' ? 2 : boss.heavyEvery;
-  const effectiveHeavyDmg = boss.heavyDmg ?? (mutator === 'rapid' ? 34 : undefined);
-  const heavy = Boolean(effectiveHeavyEvery && nextTurn % effectiveHeavyEvery === 0);
+  const schedule = resolveEffectiveBossSchedule(boss, mutator);
+  const heavy = Boolean(schedule.heavyEvery && nextTurn % schedule.heavyEvery === 0);
   const enraged = Boolean(boss.enrageHp && currentBossHp <= boss.enrageHp);
   const overclockBonus =
-    boss.overclockAfter && nextTurn > boss.overclockAfter
-      ? (nextTurn - boss.overclockAfter) * 12
+    schedule.overclockAfter && nextTurn > schedule.overclockAfter
+      ? (nextTurn - schedule.overclockAfter) * 12
       : 0;
   const dmg =
-    (heavy && effectiveHeavyDmg ? effectiveHeavyDmg : boss.baseDmg) +
+    (heavy && schedule.heavyDmg ? schedule.heavyDmg : boss.baseDmg) +
     (enraged && boss.enrageBonus ? boss.enrageBonus : 0) +
     overclockBonus;
   return { dmg, heavy, enraged, overclock: overclockBonus > 0 };
@@ -1460,14 +1476,17 @@ export function evaluateCapstoneChallenges(
     ),
     mkMedal(
       'noheal',
-      { en: 'No-Repair Titan Kill', zh: '🚫 禁補血過第 2 關' },
+      { en: 'Low-Repair Titan Kill', zh: '⚡ 最多 1 補破泰坦' },
       {
-        en: 'Defeat Tier 2 PULSE TITAN without calling CHARGE even once.',
-        zh: '全程不使用 CHARGE 回血，純靠護盾與輸出擊破第 2 關泰坦。',
+        en: 'Defeat Tier 2 PULSE TITAN using at most 1 CHARGE.',
+        zh: '最多只用 1 次 CHARGE 回血，靠精準盾擋與爆發擊破第 2 關泰坦。',
       },
-      Boolean(t2?.won && t2Charges === 0),
+      Boolean(t2?.won && t2Charges <= 1),
       t2?.won
-        ? { en: `Used ${t2Charges} CHARGE(s)`, zh: `第 2 關使用 CHARGE ${t2Charges} 次` }
+        ? {
+            en: `Used ${t2Charges} CHARGE(s) (goal <=1)`,
+            zh: `第 2 關使用 CHARGE ${t2Charges} 次（目標 <=1）`,
+          }
         : { en: 'Not cleared yet', zh: '尚未擊破第 2 關' },
       1,
     ),
@@ -1688,8 +1707,8 @@ export const CAPSTONE_DEBUG_CASES: CapstoneDebugCase[] = [
     num: 'BUG 05',
     title: { en: 'Rapid Heavy Mis-Timing', zh: '高頻重砲對拍失誤' },
     symptom: {
-      en: 'Under ⚡ Rapid Artillery (heavy cannon every 2 turns), SHIELD still activates on turn % 3 == 0 and eats 50 DMG on Turn 2 & 4!',
-      zh: '在「⚡ 高頻重砲」突變（每 2 回合轟重砲）下，程式還照抄 `turn % 3 == 0` 開盾，第 2、4 回合直接吃滿 50 傷慘敗！',
+      en: 'Under ⚡ Rapid Artillery (heavy cannon every 2 turns), SHIELD still activates on turn % 3 == 0 and eats 38 DMG on Turn 2 & 4!',
+      zh: '在「⚡ 高頻重砲」突變（每 2 回合轟重砲）下，程式還照抄 `turn % 3 == 0` 開盾，第 2、4 回合直接吃滿 38 傷慘敗！',
     },
     goal: {
       en: 'Retune the modulo shield check so it blocks every 2-turn Rapid Artillery beam and defeats Tier 2 Titan.',

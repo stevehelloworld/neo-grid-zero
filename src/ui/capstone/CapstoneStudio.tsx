@@ -1367,10 +1367,10 @@ export const CapstoneStudio: React.FC<CapstoneStudioProps> = ({
                       : 'Name your mecha, build 4–6 decision nodes, and inspect where the starter loses.'}
                   </li>
                   <li>
-                    <strong>{lang === 'zh-Hant' ? '第 2 週（3 槽配裝 & 4 突變 & 6 抓蟲）' : 'Week 2 (Loadouts, 4 Mutators & 6 Debug)'}：</strong>
+                    <strong>{lang === 'zh-Hant' ? '第 2 週（3 槽配裝 & 4 突變 & 8 抓蟲）' : 'Week 2 (Loadouts, 4 Mutators & 8 Debug)'}：</strong>
                     {lang === 'zh-Hant'
-                      ? '用 A/B 戰術槽切換配裝，全破拿 RANK S 後挑戰高頻／汲取／反傷／再生突變、8 項永久勳章與 6 關抓蟲診所！'
-                      : 'Use Slot A/B loadouts to hit RANK S, clear 4 Boss Mutators, earn 8 permanent medals, and solve 6 Debug Clinic bugs.'}
+                      ? '用 A/B 戰術槽切換配裝，全破拿 RANK S 後挑戰高頻／汲取／反傷／再生突變、8 項永久勳章與 8 關抓蟲診所！'
+                      : 'Use Slot A/B loadouts to hit RANK S, clear 4 Boss Mutators, earn 8 permanent medals, and solve 8 Debug Clinic bugs.'}
                   </li>
                   <li>
                     <strong>{lang === 'zh-Hant' ? '第 3 週（5 關道館 & AI 訓練室 & 淘汰賽）' : 'Week 3 (5-Rival Gym, ML Lab & Class Cup)'}：</strong>

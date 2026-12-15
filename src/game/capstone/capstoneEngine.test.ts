@@ -245,13 +245,13 @@ describe('Capstone engine, flowchart compiler & showcase codec', () => {
   it('supports mutators (rapid/siphon/mirror), 6 special challenges, 4 debug cases, and 1v1 PvP duels', () => {
     // 1. Mutators
     expect(predictBossNextAttack(CAPSTONE_BOSSES[0], 2, 105, 'rapid')).toEqual({
-      dmg: 34,
+      dmg: 32,
       heavy: true,
       enraged: false,
       overclock: false,
     });
     expect(predictBossNextAttack(CAPSTONE_BOSSES[1], 2, 135, 'rapid')).toEqual({
-      dmg: 50,
+      dmg: 38,
       heavy: true,
       enraged: false,
       overclock: false,
@@ -266,7 +266,7 @@ describe('Capstone engine, flowchart compiler & showcase codec', () => {
     // Turn 1 odd: 30% of 14 = 4 reflected + 18 boss = 22 total dmg -> 100 - 22 = 78 HP
     expect(mirrorLog.endHp).toBe(78);
 
-    // 4th Mutator: regen (+5 HP on non-OVERDRIVE turns, canceled on OVERDRIVE armor break)
+    // 4th Mutator: regen (+5 HP on <30 DMG turns; OVERDRIVE triggers Armor Break +8 DMG & blocks regen)
     const regenStrikeLog = simulateCapstoneBoss(strikeCode, CAPSTONE_BOSSES[1], [], 'regen').logs[0];
     expect(regenStrikeLog.endBossHp).toBe(135 - 14 + 5);
     const odCode = `static String decideMove(int hp, int bossHp, int energy, int turn) {
@@ -275,6 +275,7 @@ describe('Capstone engine, flowchart compiler & showcase codec', () => {
     }`;
     const regenOdLog = simulateCapstoneBoss(odCode, CAPSTONE_BOSSES[1], [], 'regen').logs[1];
     expect(regenOdLog.move).toBe('OVERDRIVE');
+    expect(regenOdLog.playerDmg).toBe(44);
     expect(regenOdLog.note.en).toContain('Armor Break');
 
     // 2. 8 Special Constraint Challenges + Persistent Medal Unlocks
@@ -307,6 +308,42 @@ describe('Capstone engine, flowchart compiler & showcase codec', () => {
       [],
     );
     expect(champChallenges.find((c) => c.id === 'zero-err')?.passed).toBe(true);
+    expect(champChallenges.find((c) => c.id === 'noheal')?.passedNow).toBe(false);
+
+    // Rebalanced rapid/regen mutators have clean 3/3 human solutions while generic AEGIS gets <3/3
+    expect(evaluateCapstoneAllBosses(champ.code, [], 'rapid').bossesCleared).toBeLessThan(3);
+    expect(evaluateCapstoneAllBosses(champ.code, [], 'regen').bossesCleared).toBeLessThan(3);
+
+    const rapidHumanCode = `static String decideMove(int hp, int bossHp, int energy, int turn) {
+      if (bossHp <= 36 && energy >= 40) return "OVERDRIVE";
+      if (turn % 2 == 0 && energy >= 15) return "SHIELD";
+      if (hp <= 55) return "CHARGE";
+      if (energy >= 55) return "OVERDRIVE";
+      return "STRIKE";
+    }`;
+    expect(evaluateCapstoneAllBosses(rapidHumanCode, [], 'rapid').bossesCleared).toBe(3);
+
+    const regenHumanCode = `static String decideMove(int hp, int bossHp, int energy, int turn) {
+      if (bossHp <= 36 && energy >= 40) return "OVERDRIVE";
+      if (turn % 3 == 0 && energy >= 15) return "SHIELD";
+      if (energy >= 55) return "OVERDRIVE";
+      return "CHARGE";
+    }`;
+    expect(evaluateCapstoneAllBosses(regenHumanCode, [], 'regen').bossesCleared).toBe(3);
+
+    const nohealCode = `static String decideMove(int hp, int bossHp, int energy, int turn) {
+      if (bossHp <= 36 && energy >= 40) return "OVERDRIVE";
+      if (turn % 3 == 0 && energy >= 15) return "SHIELD";
+      if (energy >= 50) return "OVERDRIVE";
+      if (hp <= 25) return "CHARGE";
+      return "STRIKE";
+    }`;
+    const nohealChallenges = evaluateCapstoneChallenges(
+      { ...champ, code: nohealCode },
+      evaluateCapstoneAllBosses(nohealCode, []),
+      [],
+    );
+    expect(nohealChallenges.find((c) => c.id === 'noheal')?.passedNow).toBe(true);
 
     const golfChamp = {
       ...champ,

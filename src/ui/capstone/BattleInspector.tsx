@@ -40,7 +40,8 @@ export const BossStrategyCard: React.FC<BossStrategyCardProps> = ({
 }) => {
   const mutSpec = mutator !== 'none' ? CAPSTONE_MUTATORS.find((m) => m.id === mutator) : undefined;
   const effHeavyEvery = mutator === 'rapid' ? 2 : boss.heavyEvery;
-  const effHeavyDmg = boss.heavyDmg ?? (mutator === 'rapid' ? 34 : undefined);
+  const effHeavyDmg =
+    mutator === 'rapid' ? (boss.heavyDmg ? Math.round(boss.heavyDmg * 0.75) : 32) : boss.heavyDmg;
 
   const forecast = useMemo(() => {
     const chips: Array<{
